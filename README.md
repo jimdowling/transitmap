@@ -115,7 +115,7 @@ Note that the free tier should be enouph to support the feature pipeline for qui
 ### Running
 Once you have set up your API keys, you can simply run Transitmap with the following command.
 ```
-docker-compose up --build
+docker compose up --build
 ```
 The cluster takes a couple minutes to start fully.
 Once everything is running, you can connect to the application in your browser on [localhost](http://localhost:80).
