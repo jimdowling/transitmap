@@ -2,8 +2,30 @@ import shutil
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+from download_landmateriet import MANIFEST, verify
+
+ROOT = Path(__file__).resolve().parent
 NAME = "transitmap"
+
+
+def upload_imagery(ds, files):
+    folder = "Resources/landmateriet"
+    if not ds.exists(folder):
+        ds.mkdir(folder)
+
+    def complete(remote, size):
+        attrs = ds.get(remote)["attributes"]
+        return not attrs.get("underConstruction") and attrs["size"] == size
+
+    for i, (path, (size, _)) in enumerate(files.items(), 1):
+        remote = f"{folder}/{path.name}"
+        if ds.exists(remote) and complete(remote, size):
+            continue
+        print(f"Uploading {i}/{len(files)}: {path.name}", flush=True)
+        ds.upload(str(path), folder, overwrite=True)
+        if not complete(remote, size):
+            raise IOError(f"Incomplete Hopsworks upload: {remote}")
+    ds.upload(str(MANIFEST), folder, overwrite=True)
 
 
 def deploy(project):
@@ -11,11 +33,6 @@ def deploy(project):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / NAME
         src = ROOT / "app"
-        if (
-            not (src / "event_engine.so").is_file()
-            or not (src / "static/vendor/leaflet.js").is_file()
-        ):
-            raise RuntimeError("Run build.sh first")
         folder.mkdir()
         for module in src.glob("*.py"):
             shutil.copy2(module, folder)
@@ -45,12 +62,19 @@ def deploy(project):
     print(app.app_url)
 
 
-if __name__ == "__main__":
+def main():
+    if (
+        not (ROOT / "app/event_engine.so").is_file()
+        or not (ROOT / "app/static/vendor/leaflet.js").is_file()
+    ):
+        raise SystemExit("Run bash build.sh first.")
+    files = verify()
     import hopsworks
 
     from register_whisper import register
 
     project = hopsworks.login()
+    upload_imagery(project.get_dataset_api(), files)
     register(project)
     envs = project.get_environment_api()
     if envs.get_environment(NAME) is None:
@@ -62,3 +86,7 @@ if __name__ == "__main__":
             "Resources/app-requirements.txt", await_installation=True
         )
     deploy(project)
+
+
+if __name__ == "__main__":
+    main()

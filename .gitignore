@@ -166,6 +166,8 @@ node_modules/
 app/static/vendor/
 trafik.txt
 landmateriet.txt
-stockholm-ortho/
+/landmateriet/*
+!/landmateriet/README.md
+!/landmateriet/stockholm.json
 *.tif
 *.part

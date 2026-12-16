@@ -39,11 +39,10 @@ class Archive:
         digest = hashlib.sha256(json.dumps(items).encode()).hexdigest()[:16]
         self.tiles = folder / ("tiles-" + digest)
         self.files = {}
-        for box, url, _ in items:
-            name = url.rsplit("/", 1)[-1]
-            if not re.fullmatch(r"[\w-]+\.tif", name):
+        for box, relative, _, _ in items:
+            if not re.fullmatch(r"landmateriet/[\w-]+\.tif", relative):
                 raise ValueError("Invalid sheet name")
-            self.files[tuple(box)] = folder / name
+            self.files[tuple(box)] = folder / Path(relative).name
 
     def tile(self, z, x, y):
         return self.tiles / f"{z}-{x}-{y}.jpg"
@@ -59,12 +58,15 @@ def archive():
 @lru_cache(maxsize=1)
 def _archive(minute):
     mount = os.getenv("HOPSFS_DIR_PATH")
-    if mount:
-        folder = Path(mount) / "Resources/stockholm-ortho"
-        try:
-            return Archive(folder, json.loads((folder / "stockholm.json").read_text()))
-        except (OSError, ValueError, TypeError):
-            return None
+    root = Path(mount) / "Resources" if mount else Path(__file__).resolve().parents[1]
+    folder = root / "landmateriet"
+    try:
+        items = json.loads((folder / "stockholm.json").read_text())
+        index = Archive(folder, items)
+        if index.files and all(path.is_file() for path in index.files.values()):
+            return index
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def tile_bounds(z, x, y):

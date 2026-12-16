@@ -28,7 +28,7 @@ def test_offline_stockholm_tiles(tmp_path, monkeypatch):
     monkeypatch.setattr(imagery, "credentials", offline)
     monkeypatch.setattr(imagery, "catalog", offline)
     monkeypatch.setenv("HOPSFS_DIR_PATH", str(tmp_path))
-    folder = tmp_path / "Resources" / "stockholm-ortho"
+    folder = tmp_path / "Resources" / "landmateriet"
     folder.mkdir(parents=True)
     box = (672500, 6580000, 675000, 6582500)
     path = folder / "odenplan.tif"
@@ -44,7 +44,7 @@ def test_offline_stockholm_tiles(tmp_path, monkeypatch):
         transform=from_bounds(*box, 256, 256),
     ) as dst:
         dst.write(np.full((3, 256, 256), 77, dtype=np.uint8))
-    items = [(box, imagery.FILES + path.name, path.stat().st_size)]
+    items = [(box, "landmateriet/" + path.name, path.stat().st_size, "digest")]
     (folder / "stockholm.json").write_text(json.dumps(items))
     index = imagery.Archive(folder, items)
     index.tiles.mkdir()
@@ -58,60 +58,33 @@ def test_offline_stockholm_tiles(tmp_path, monkeypatch):
         with Image.open(io.BytesIO(closeup)) as img:
             assert img.size == (512, 512)
             assert img.getpixel((256, 256)) == (77, 77, 77)
-        assert cache_stockholm.download(folder, None, items[0]) == "present"
     finally:
         imagery._archive.cache_clear()
         imagery.photo.cache_clear()
 
 
-def test_download_does_not_publish_incomplete_file(tmp_path, monkeypatch):
-    class Truncated:
-        status_code = 200
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def iter_content(self, size):
-            yield b"partial"
-
-    monkeypatch.setattr(cache_stockholm.time, "sleep", lambda delay: None)
-    monkeypatch.setattr(cache_stockholm.requests, "get", lambda *a, **kw: Truncated())
-    item = ((0, 0, 2500, 2500), imagery.FILES + "test.tif", 100)
-    with pytest.raises(OSError, match="Incomplete download"):
-        cache_stockholm.download(tmp_path, ("test", "key"), item)
-    assert not list(tmp_path.iterdir())
-
-
 def test_archive_rejects_bad_filename_and_invalidates_changed_tiles(tmp_path):
     box = (672500, 6580000, 675000, 6582500)
     with pytest.raises(ValueError):
-        imagery.Archive(tmp_path, [(box, "..", 1)])
-    old = imagery.Archive(tmp_path, [(box, "2023.tif", 3)])
-    new = imagery.Archive(tmp_path, [(box, "2025.tif", 4)])
+        imagery.Archive(tmp_path, [(box, "landmateriet/../bad.tif", 1, "digest")])
+    old = imagery.Archive(tmp_path, [(box, "landmateriet/photo.tif", 3, "old")])
+    new = imagery.Archive(tmp_path, [(box, "landmateriet/photo.tif", 3, "new")])
     assert old.tiles != new.tiles
 
 
-def test_refresh_publishes_only_after_tiles_are_ready(tmp_path, monkeypatch):
+def test_tile_preparation_resumes_after_interruption(tmp_path, monkeypatch):
     coord = (14, 9013, 4817)
-    items = [((672500, 6580000, 675000, 6582500), "2025.tif", 3)]
-    manifest = tmp_path / "stockholm.json"
-    manifest.write_text("previous")
-    monkeypatch.setattr(cache_stockholm, "plan", lambda: items)
-    monkeypatch.setattr(cache_stockholm, "download", lambda *_: "present")
-    monkeypatch.setattr(cache_stockholm, "tiles", lambda: [coord])
+    items = [((672500, 6580000, 675000, 6582500), "landmateriet/2025.tif", 3, "hash")]
+    index = imagery.Archive(tmp_path, items)
     monkeypatch.setattr(imagery, "mosaic", lambda *_: None)
     with pytest.raises(ValueError, match="No imagery"):
-        cache_stockholm.populate(tmp_path, None)
-    assert manifest.read_text() == "previous"
+        cache_stockholm.prepare(index, [coord])
+    assert not index.tile(*coord).exists()
 
     replies = iter([b"tile"])
     monkeypatch.setattr(imagery, "mosaic", lambda *_: next(replies))
-    cache_stockholm.populate(tmp_path, None)
-    cache_stockholm.populate(tmp_path, None)
-    index = imagery.Archive(tmp_path, json.loads(manifest.read_text()))
+    cache_stockholm.prepare(index, [coord])
+    cache_stockholm.prepare(index, [coord])
     assert index.tile(*coord).read_bytes() == b"tile"
 
 

@@ -1,5 +1,8 @@
 # Transitmap
 
+**Before installing in Hopsworks**, [download the Stockholm images into `./landmateriet/`](landmateriet/README.md).
+The repository includes the [image manifest](landmateriet/stockholm.json). The 90 GeoTIFFs (60.5 GB) are a separate download.
+
 Open **Apps → transitmap** in the Hopsworks project. The interface and microphone default to Swedish. Use **EN** in the header to open the English version or **SV** to return to Swedish. The live map starts at your current position if the browser confirms you have already granted location access. Otherwise it starts at Odenplan in Stockholm without prompting. Use **Min plats** to request your position, or tap the map to choose a starting point. Tap a vehicle for its next stops. Type a question or tap the microphone and speak. Recording ends after about 1.1 seconds of quiet following speech, a second tap, or 15 seconds. The microphone and browser location need trusted HTTPS.
 
 - Try “När går fyran?” and choose a direction, or “Buss 4 mot Radiohuset”. The speech menu offers **Svenska**, **English** and **Auto** independently of the page language. The input meter should move while you speak. Check browser permissions and the microphone input if it stays empty. You can edit the transcript.
@@ -47,29 +50,35 @@ The build produces a PyO3 extension in `app/event_engine.so` and places locked J
 
 ## Deploy
 
+Build and test the app first. From the repository root, download the images before starting the installer.
+
+```sh
+python download_landmateriet.py
+```
+
+If you have a [copy of the photos](landmateriet/README.md#use-an-existing-copy), place them in [`./landmateriet/`](landmateriet/) and run `python download_landmateriet.py --check` instead. The installer verifies file sizes and SHA-256 checksums before connecting to Hopsworks.
+
 Use the Hopsworks SDK matching the cluster with Apps, Feature Store and Model Registry support, plus `huggingface_hub`. Configure `hopsworks.login()` for a dedicated project and deployment identity. This app uses the Hopsworks 5.3 development APIs including app database access and the workload LLM client.
 
 1. Select the project's default chat model in the Hopsworks LLM gateway. The current deployment uses the OpenAI provider. Choose a model with room for the station list.
 2. For the live timetable and departure predictions, create two private secrets for the app owner. Use separate [GTFS Sweden 3](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/) keys named `TRAFIKLAB_GTFS_STATIC_KEY` and `TRAFIKLAB_GTFS_RT_KEY`. Use a fresh, dedicated quota. Never put keys in the application folder. Rotate credentials previously committed to repository history.
 3. For live GPS and the archive including commuter trains, configure the app owner's private [GTFS Regional](https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/) keys as `TRAFIKLAB_REGIONAL_STATIC_KEY` and `TRAFIKLAB_REGIONAL_RT_KEY` before startup. Each dataset uses its own schedule and trip identifiers.
-4. Run `python deploy.py` from outside the running app. This registers [Whisper small](https://huggingface.co/Systran/faster-whisper-small) as `transitmap_whisper_small` version 1, creates the `transitmap` environment from `python-app-pipeline` on first use, uploads the app to `Resources/transitmap` and starts or redeploys a private custom app. Update an existing environment separately if `app-requirements.txt` changes.
+4. Run `python deploy.py` from the local checkout. The installer uploads the verified photos to `Resources/landmateriet/`. On a retry it skips completed uploads of the expected size. It registers [Whisper small](https://huggingface.co/Systran/faster-whisper-small) as `transitmap_whisper_small` version 1, creates the `transitmap` environment from `python-app-pipeline` on first use, uploads the app to `Resources/transitmap` and starts or redeploys a private custom app. Update an existing environment separately if `app-requirements.txt` changes.
 5. Open the app URL with a trailing slash. Check `health` relative to the app URL for `ready: true`, then `api/map` for `feed`, `timetable`, `live`, `positions` and `updates`. Initial import takes longer than subsequent restarts. The first recording loads the pinned model from the registry.
 
 Without both Sweden 3 keys, the live map uses [GTFS Sverige 2](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) and [SL Transport](https://www.trafiklab.se/api/other-apis/sl/transport/) for stop observations and predictions. It checks for Sweden 3 secrets every 15 minutes. A valid saved timetable stays available when refresh fails.
 
 ### Stockholm aerial imagery
 
-Enable [Ortofoto Nedladdning](https://geotorget.lantmateriet.se/geodataprodukter/ortofoto-nedladdning-api) on the Geotorget system account. Store its username and password as a two-element JSON array in the app owner's private Hopsworks secret `LANTMATERIET_ORTHO`. Existing environments need Rasterio and Pillow from `app-requirements.txt`.
+The app reads the installed images from the project's `Resources/landmateriet/` directory. For high-resolution imagery beyond the grid, optionally store your Geotorget system username and password as a two-element JSON array in the app owner's private Hopsworks secret `LANTMATERIET_ORTHO`.
 
-To populate or refresh the cache, run this once in the project's authenticated Hopsworks environment with the HopsFS project mount available.
+For faster map loading, pre-render the 2,064 overview tiles once in the project's authenticated Hopsworks environment with the HopsFS project mount available.
 
 ```sh
 python "$HOPSFS_DIR_PATH/Resources/transitmap/cache_stockholm.py"
 ```
 
-To restore a backup, upload the original `.tif` files with their filenames unchanged to `Resources/stockholm-ortho` before running the command. The script still needs access to the catalog and imagery outside the grid for boundary tiles.
-
-The script downloads 90 color orthophotos (60.5 GB for the 2025 survey) to `Resources/stockholm-ortho`. The 25 × 22.5 km rectangle covers Stockholm municipality, Solna and Sundbyberg. Rerunning the script reuses validated files and completed tiles. It publishes `stockholm.json` only after all images and tiles are ready. The cache survives app redeployments. Allow extra space for new surveys since the script keeps earlier files.
+The script reuses completed tiles and the installed originals. Tiles crossing the grid boundary can request additional imagery from Lantmäteriet. The cache survives app redeployments.
 
 Both live and historical maps read 2,064 prepared JPEG tiles at map zooms 13–16. At closer zooms the server reads the relevant portions of the local GeoTIFFs, converts SWEREF 99 TM to Web Mercator and caches recent tiles in memory. Outside the cached area it queries Lantmäteriet on demand. Public previews are available if full images cannot be loaded. Imagery does not use Trafiklab requests.
 
