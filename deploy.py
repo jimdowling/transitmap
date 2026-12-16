@@ -2,6 +2,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from cluster_lines import install
 from download_landmateriet import MANIFEST, verify
 
 ROOT = Path(__file__).resolve().parent
@@ -74,6 +75,10 @@ def main():
     from register_whisper import register
 
     project = hopsworks.login()
+    project.get_dataset_api().upload(
+        str(ROOT / "cluster_lines.py"), "Resources", overwrite=True
+    )
+    install(project)
     upload_imagery(project.get_dataset_api(), files)
     register(project)
     envs = project.get_environment_api()

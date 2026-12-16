@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from feeds import Feeds
+from departures import TTL
 from history import replay
 from journeys import distance, parse_intent, search, suggested_lines
 from pydantic import BaseModel, Field
@@ -226,15 +227,52 @@ def trip(date: str, trip: str, ui: UILanguage = "sv", regional: bool | None = No
     return rows[:10]
 
 
+@app.get("/api/history/totals")
+def delay_totals(ui: UILanguage = "sv"):
+    store = feeds.history.store
+    if store and store.group.id:
+        try:
+            return {"rows": store.totals()}
+        except Exception as exc:
+            raise HTTPException(
+                503,
+                "Kunde inte läsa arkivet från Trino."
+                if ui == "sv"
+                else "Could not read the Trino archive.",
+            ) from exc
+    raise HTTPException(
+        503, "Läser in historiken…" if ui == "sv" else "Loading history…"
+    )
+
+
 @app.get("/api/replay")
 def replay_day(
-    day: date,
-    view: Literal["routes", "trips", "journey", "stations"] = "routes",
+    day: date | None = None,
+    view: Literal[
+        "routes", "trips", "journey", "stations", "station_routes"
+    ] = "routes",
     line: str = "",
     mode: str = "",
     trip: str = "",
     ui: UILanguage = "sv",
 ):
+    if view in ("stations", "station_routes"):
+        store = feeds.history.store
+        if not store or store.summary is None:
+            raise HTTPException(
+                503, "Läser in hållplatser…" if ui == "sv" else "Loading stops…"
+            )
+        updated, calls = store.summary
+        kind = "routes" if view == "station_routes" else "stations"
+        return dict(
+            replay(calls, kind, line, mode, "", int(time.time())),
+            updated=updated,
+            hours=int(TTL.total_seconds() // 3600),
+        )
+    if day is None:
+        raise HTTPException(
+            400, "Välj ett trafikdygn." if ui == "sv" else "Choose a service date."
+        )
     if not feeds.history.last_write:
         raise HTTPException(
             503, "Läser in historiken…" if ui == "sv" else "Loading departure history…"

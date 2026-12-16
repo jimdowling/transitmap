@@ -3,6 +3,7 @@ uvicorn>=0.34
 polars>=1.30
 numpy>=1.26
 PyMySQL>=1.1
+trino>=0.330,<1
 faster-whisper==1.2.1
 openai>=1.55,<3
 requests>=2.32

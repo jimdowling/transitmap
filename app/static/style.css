@@ -227,6 +227,13 @@ nav i{width:9px;height:9px;border-radius:50%}
 #live{color:#006956;padding-right:0}
 .switch{background:#edf3f2;border-radius:12px;padding:4px;gap:2px}
 .switch button{flex:1;padding:8px 1px}
+#byStop{flex:1.55}
+#routeFilters[hidden]{display:none}
+#totalControls{margin-top:12px}
+.day-total{display:grid;grid-template-columns:1fr auto;gap:6px;padding:12px 0;border-top:1px solid #dfe7e5;font-variant-numeric:tabular-nums}
+.total-track,.day-total small{grid-column:1/-1}
+.total-track{height:12px;border-radius:4px;background:#edf3f2;overflow:hidden}
+.total-track i{display:block;height:100%;background:#c64e20;border-radius:4px}
 .switch [aria-pressed=true],#play{background:var(--ink);color:white}
 .filters{margin:10px 0}
 .filters>*{flex:1;min-width:0}

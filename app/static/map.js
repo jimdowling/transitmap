@@ -583,7 +583,8 @@ async function request(path,options){
     url.searchParams.set('ui',ui);
     let res;
     try{
-        res=await fetch(url,{signal:AbortSignal.timeout(path.startsWith('voice')?120000:30000),...options});
+        const timeout=path.startsWith('voice') || path.startsWith('history/')?120000:30000;
+        res=await fetch(url,{signal:AbortSignal.timeout(timeout),...options});
     }catch{
         throw new Error(t('Kunde inte nå tjänsten. Försök igen.','Could not reach the service. Try again.'));
     }

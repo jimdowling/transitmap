@@ -7,7 +7,7 @@ const {JSDOM}=require('jsdom');
 const read=file=>fs.readFileSync(path.join(__dirname,'../app/static',file),'utf8');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
-function page(t,lang,handle,configure=()=>{}){
+function page(t,lang,handle,configure=()=>{},extra=''){
     const dom=new JSDOM(read('index.html'),{url:'https://example.test/?lang='+lang,runScripts:'outside-only'});
     const w=dom.window;
     t.after(()=>w.close());
@@ -18,7 +18,7 @@ function page(t,lang,handle,configure=()=>{}){
         return {ok:true,json:async()=>data};
     };
     configure(w);
-    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;');
+    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;\n'+extra);
     return {w,$:id=>w.document.getElementById(id)};
 }
 
@@ -154,6 +154,34 @@ test('a selected origin shows grouped lines and sends the selected service direc
     assert.equal(calls[0].origin,'Odenplan');
     assert.deepEqual(calls[0].suggestion,{mode:'train',line:'40'});
     assert.equal(calls[0].automatic,false);
+});
+
+test('history switches from dated journeys to rolling stops and daily Trino totals',async t=>{
+    const {w,$}=page(t,'sv',url=>url==='/api/history/totals'?{rows:[
+        {day:'2026-12-15',reported:100,seconds:360,delayed:6},
+        {day:'2026-12-16',reported:110,seconds:180,delayed:4}
+    ]}:{rows:[],routes:[]},w=>{
+        w.cancelAnimationFrame=()=>{};
+        w.L.canvas=()=>({});
+    },read('replay.js'));
+    $('history').click();
+    $('byStop').click();
+    await settle();
+    assert.ok($('serviceDay').hidden);
+    assert.match($('stationControls').textContent,/senaste 72 timmarna/);
+    $('byTotals').click();
+    await settle();
+    assert.ok($('routeFilters').hidden);
+    const bars=$('historyRows').querySelectorAll('.day-total');
+    assert.equal(bars.length,2);
+    assert.equal(bars[0].querySelector('strong').textContent,'3 min');
+    assert.equal(bars[0].querySelector('i').style.width,'50%');
+    $('totalMetric').value='delayed';
+    $('totalMetric').dispatchEvent(new w.Event('change'));
+    assert.equal($('historyRows').querySelector('strong').textContent,'4');
+    $('byTrip').click();
+    assert.ok(!$('serviceDay').hidden && !$('routeFilters').hidden);
+    assert.ok($('totalControls').hidden);
 });
 
 test('a manual origin survives delayed station data and another location fix',async t=>{

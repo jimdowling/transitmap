@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timedelta
 
 import polars as pl
+from departures import TTL, DepartureStore, write_departures
 from event_engine import Engine
 from timetable import PRIMARY, TZ, parse
 
@@ -29,24 +30,9 @@ REPORT = {
 }
 
 
-def departure_group(project, version=2):
-    return project.get_feature_store().get_or_create_feature_group(
-        name="sl_departures",
-        version=version,
-        primary_key=PRIMARY,
-        partition_key=["service_date", "dep_hour"],
-        time_travel_format="DELTA",
-        online_enabled=False,
-        stream=False,
-        statistics_config=False,
-        description="SL stop departures by service day. dep and actual are Unix seconds. Missing reports have null actual and delay_seconds.",
-    )
-
-
 def scheduled(rows, day):
     return rows.filter(pl.col("service_date") == day).select(
         *COLUMNS,
-        (pl.col("dep") // 3600).alias("dep_hour"),
         pl.lit(None, dtype=pl.Int64).alias("actual"),
         pl.lit(None, dtype=pl.Int64).alias("delay_seconds"),
     )
@@ -75,25 +61,25 @@ def read_day(group, day):
     )
 
 
-def merge_day(group, day, rows):
+def merge_day(store, day, rows):
     schedule = scheduled(rows, day)
     if schedule.is_empty():
         raise ValueError("No service day in timetable")
-    if group.id is not None:
-        saved = read_day(group, day)
+    if store.group.id is not None:
+        saved = store.online_day(day)
         if saved.height:
             missing = schedule.join(saved, on=PRIMARY, how="anti")
             if missing.height:
-                group.insert(missing, wait=True)
+                write_departures(store.group, missing)
                 return pl.concat([saved, missing.select(saved.columns)])
             return saved
-    group.insert(schedule, wait=True)
+    write_departures(store.group, schedule)
     return schedule
 
 
 class History:
     def __init__(self, fetch, base):
-        self.group = None
+        self.store = None
         self.days = {}
         self.pending = {}
         self.lock = threading.Lock()
@@ -116,8 +102,10 @@ class History:
         today = datetime.now(TZ).date()
         keys = [(today - timedelta(days=i)).strftime("%Y%m%d") for i in (0, 1)]
         with self.io:
-            if self.group is None:
-                self.group = departure_group(project, 2 if self.regional else 1)
+            if self.store is None:
+                self.store = DepartureStore(
+                    project, budget.connect, 3 if self.regional else 4
+                )
             if self.regional:
                 self.load_regional_days(keys, today, budget)
                 if not self.trips or self.timetable_version != keys[0]:
@@ -136,7 +124,7 @@ class History:
                     if (
                         day not in self.days or self.timetable_version != table.loaded
                     ) and day in table.rows["service_date"]:
-                        self.days[day] = merge_day(self.group, day, table.rows)
+                        self.days[day] = merge_day(self.store, day, table.rows)
                 self.timetable_version = table.loaded
             with self.lock:
                 pending = self.pending.copy()
@@ -146,7 +134,7 @@ class History:
                 batch = [(*k, v) for k, v in pending.items() if k[0] == day]
                 changes = apply_reports(self.days[day], batch)
                 if changes.height:
-                    self.group.insert(changes, wait=True)
+                    write_departures(self.store.group, changes)
                     self.days[day] = self.days[day].update(
                         changes.select(*PRIMARY, "actual", "delay_seconds"), on=PRIMARY
                     )
@@ -159,8 +147,8 @@ class History:
 
     def load_regional_days(self, keys, today, budget):
         for day in keys:
-            if day not in self.days and self.group.id is not None:
-                saved = read_day(self.group, day)
+            if day not in self.days and self.store.group.id is not None:
+                saved = self.store.online_day(day)
                 if saved.height:
                     self.days[day] = saved
         if keys[0] in self.days:
@@ -172,7 +160,7 @@ class History:
             rows = parse(f, today, "Regional")
         for day in keys:
             if day not in self.days and day in rows["service_date"]:
-                self.days[day] = merge_day(self.group, day, rows)
+                self.days[day] = merge_day(self.store, day, rows)
 
     def run(self, feeds):
         engine = self.engine
@@ -182,6 +170,7 @@ class History:
             ):
                 time.sleep(3)
                 continue
+            start = time.monotonic()
             try:
                 if self.regional and feeds.budget.take("regional"):
                     data = self.fetch(
@@ -195,7 +184,13 @@ class History:
                 self.flush(feeds.project, feeds.table, feeds.budget)
             except Exception as exc:  # noqa: BLE001
                 LOG.error("Departure archive write failed (%s)", type(exc).__name__)
-            time.sleep(180 if self.regional else 100)
+            if self.store and self.store.group.id:
+                try:
+                    self.store.refresh_summary(int(time.time()))
+                except Exception as exc:
+                    LOG.error("Online departures read failed (%s)", type(exc).__name__)
+            period = 180 if self.regional else 100
+            time.sleep(max(3, period - (time.monotonic() - start)))
 
     def get(self, day):
         cached = self.days.get(day)
@@ -204,10 +199,10 @@ class History:
         with self.io:
             if day in self.days:
                 return self.days[day]
-            if self.group is None or self.group.id is None:
+            if self.store is None or self.store.group.id is None:
                 return None
             if self.previous is None or self.previous[0] != day:
-                self.previous = (day, read_day(self.group, day))
+                self.previous = (day, read_day(self.store.group, day))
             return self.previous[1]
 
 
@@ -232,10 +227,12 @@ def journeys(frame):
 
 
 def stations(frame, now):
-    # SL platform ids differ across lines. Keep distant namesakes separate.
     calls = frame.filter(
-        pl.col("pickup") & ((pl.col("dep") <= now) | pl.col("actual").is_not_null())
+        pl.col("dep").is_between(now - int(TTL.total_seconds()), now, closed="right")
     )
+    if "pickup" in calls:
+        calls = calls.filter(pl.col("pickup"))
+    # SL platform ids differ across lines. Keep distant namesakes separate.
     points = calls.select("stop_id", "stop_name", "lat", "lon").unique("stop_id")
     same_site = (pl.col("lat").max() - pl.col("lat").min() < 0.005) & (
         pl.col("lon").max() - pl.col("lon").min() < 0.010

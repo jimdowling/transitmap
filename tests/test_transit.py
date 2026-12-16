@@ -3,10 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import polars as pl
 import pytest
+from departures import SCHEMA, TTL, write_departures
 from event_engine import Engine
 from feeds import BURST, Feeds, reserve
 from google.transit import gtfs_realtime_pb2 as pb
@@ -631,6 +633,46 @@ def test_replay_summary_and_trip(timetable):
     )
     assert not replay(scheduled_rows, "stations", "", "", "", now)["rows"]
     assert missing["delay_counts"] == [0] * 6
+
+
+def test_stream_keeps_event_time_across_report_updates(timetable):
+    day = "20261215"
+    schedule = scheduled(timetable.rows, day)
+    group = Mock()
+    write_departures(group, schedule)
+    write_departures(group, apply_reports(schedule, [(day, "001", 1, 123)]))
+    first, second = group.insert.call_args_list
+    for call in (first, second):
+        assert call.kwargs["write_options"]["start_offline_materialization"] is False
+        assert "storage" not in call.kwargs
+        rows = call.args[0]
+        assert rows.columns == list(SCHEMA)
+        assert rows["departure_time"].dt.epoch("s").equals(rows["dep"])
+    assert second.args[0]["actual"].to_list() == [123]
+
+
+def test_rolling_summary_excludes_expired_and_future_calls():
+    now = 1_800_000_000
+    cutoff = now - int(TTL.total_seconds())
+    frame = pl.DataFrame(
+        {
+            "dep": [cutoff, cutoff + 1, now - 60, now, now + 1],
+            "delay_seconds": [900, 50, None, 70, 1200],
+            "line": ["1", "1", "1", "2", "2"],
+        }
+    ).with_columns(
+        stop_id=pl.lit("test"),
+        stop_name=pl.lit("Odenplan"),
+        mode=pl.lit("metro"),
+        lat=59.34,
+        lon=18.05,
+    )
+    stats = replay(frame, "stations", "", "", "", now)["rows"][0]
+    assert (stats["scheduled"], stats["reported"]) == (3, 2)
+    assert (stats["median"], stats["maximum"]) == (60, 70)
+    assert stats["delay_counts"] == [0, 1, 1, 0, 0, 0]
+    line = replay(frame, "stations", "1", "metro", "", now)["rows"][0]
+    assert (line["scheduled"], line["maximum"]) == (2, 50)
 
 
 def test_station_delay_boundaries():

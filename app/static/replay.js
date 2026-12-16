@@ -81,7 +81,7 @@ function setupReplay(){
     const point=r=>[r.lat,r.lon];
     const stamp=seconds=>new Date(seconds*1000).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm'});
     const at=seconds=>clock(seconds)+(new Date(seconds*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})>day.value?' +1':'');
-    let summary=false,token=0,allRoutes=[],stations=[],animation,liveView,selected,targetStop;
+    let summary=false,totals=false,token=0,allRoutes=[],stations=[],animation,liveView,selected,targetStop;
     const liveStops=L.layerGroup().addTo(map);
     let sites=[],siteDay,loadingSites=false;
     async function drawSites(){
@@ -91,7 +91,7 @@ function setupReplay(){
         if(siteDay!==date){
             loadingSites=true;
             try{
-                const result=await request('replay?view=stations&day='+date);
+                const result=await request('replay?view=stations');
                 sites=result.rows;
                 siteDay=date;
             }catch{
@@ -162,7 +162,7 @@ function setupReplay(){
             if(station){
                 day.value=day.max;
                 metric.value='median';
-                switchView(true,station);
+                switchView('stops',station);
             }else{
                 day.value=day.value||day.max;
                 load(true);
@@ -214,21 +214,26 @@ function setupReplay(){
         }
         if(!selectedRun)runs.replaceChildren();
         runs.disabled=true;
-        if(!day.value || !day.checkValidity()){
+        if(!summary && !totals && (!day.value || !day.checkValidity())){
             coverage.textContent=t('Välj ett trafikdygn fram till i dag.','Choose a service date up to today.');
             return;
         }
         coverage.textContent=t('Hämtar historik…','Loading history…');
-        const query=(view,fields={})=>request('replay?'+new URLSearchParams({day:day.value,view,...fields}));
+        const query=(view,fields={})=>request('replay?'+new URLSearchParams({...(summary?{}:{day:day.value}),view,...fields}));
         try{
+            if(totals){
+                const result=await request('history/totals');
+                if(id===token)showTotals(result.rows);
+                return;
+            }
             if(reloadRoutes){
-                const result=await query('routes');
+                const result=await query(summary?'station_routes':'routes');
                 if(id!==token)return;
                 allRoutes=result.routes.sort((a,b)=>a.line.localeCompare(b.line,'sv',{numeric:true})||a.mode.localeCompare(b.mode));
             }
             routeOptions();
             if(!allRoutes.length){
-                coverage.textContent=t('Ingen historik för detta trafikdygn.','No history for this service date.');
+                coverage.textContent=summary?t('Inga avgångar de senaste 72 timmarna.','No departures in the last 72 hours.'):t('Ingen historik för detta trafikdygn.','No history for this service date.');
                 return;
             }
             const [mode,line]=route.value.split('|');
@@ -264,19 +269,48 @@ function setupReplay(){
             list.append(retry);
         }
     }
-    function switchView(daily,station=null){
-        summary=daily;
-        targetStop=station;
-        $('journeyControls').hidden=daily;
-        $('stationControls').hidden=!daily;
-        $('byTrip').setAttribute('aria-pressed',String(!daily));
-        $('byStop').setAttribute('aria-pressed',String(daily));
-        $('filterStops').value=station?.stop_name||'';
-        if(daily)route.value='';
-        load(!!station || !allRoutes.length);
+    function showTotals(rows){
+        const metric=$('totalMetric');
+        const number=n=>n.toLocaleString(ui==='sv'?'sv-SE':'en-GB',{maximumFractionDigits:1});
+        function render(){
+            list.replaceChildren();
+            coverage.textContent=rows.length?t('Trino · Uppdateras dagligen. Endast rapporterade förseningar räknas.','Trino · Updated daily. Only reported delays are counted.'):t('Väntar på första dygnskörningen.','Waiting for the first daily update.');
+            const minutes=metric.value==='seconds';
+            const max=rows.reduce((n,r)=>Math.max(n,r[metric.value]||0),1);
+            for(const r of rows.slice().reverse()){
+                const bar=node('div','','day-total');
+                const value=minutes?number(r.seconds/60)+' min':number(r.delayed);
+                const track=node('div','','total-track');
+                const fill=node('i','');
+                fill.style.width=100*r[metric.value]/max+'%';
+                track.append(fill);
+                const info=number(r.reported)+t(' rapporterade avgångar',' reported departures');
+                bar.append(node('time',r.day),node('strong',r.reported?value:'–'),track,node('small',info));
+                list.append(bar);
+            }
+        }
+        metric.onchange=render;
+        render();
     }
-    $('byTrip').onclick=()=>switchView(false);
-    $('byStop').onclick=()=>switchView(true);
+    function switchView(view,station=null){
+        summary=view==='stops';
+        totals=view==='totals';
+        targetStop=station;
+        $('routeFilters').hidden=totals;
+        $('serviceDay').hidden=summary;
+        $('journeyControls').hidden=summary || totals;
+        $('stationControls').hidden=!summary;
+        $('totalControls').hidden=!totals;
+        $('byTrip').setAttribute('aria-pressed',String(!summary && !totals));
+        $('byStop').setAttribute('aria-pressed',String(summary));
+        $('byTotals').setAttribute('aria-pressed',String(totals));
+        $('filterStops').value=station?.stop_name||'';
+        if(summary)route.value='';
+        load(true);
+    }
+    $('byTrip').onclick=()=>switchView('trip');
+    $('byStop').onclick=()=>switchView('stops');
+    $('byTotals').onclick=()=>switchView('totals');
     day.onchange=()=>load(true);
     route.onchange=()=>{if(!targetStop)$('filterStops').value='';load();};
     runs.onchange=()=>load(false,true);
@@ -372,7 +406,7 @@ function setupReplay(){
         const sorted=[...stations].sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
         function stationInfo(r){
             const card=node('div','','station-summary');
-            card.append(node('strong',r.stop_name),node('small',day.value+' · '+route.selectedOptions[0].textContent));
+            card.append(node('strong',r.stop_name),node('small',t('Senaste 72 timmarna','Last 72 hours')+' · '+route.selectedOptions[0].textContent));
             const stats=node('div','','station-stats');
             for(const [name,value] of [['Median',r.median],['Max',r.maximum]]){
                 const column=node('div','');
