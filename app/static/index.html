@@ -133,12 +133,26 @@
           <div class="legend"><span>−</span><span>0–59 s</span><span>1–4 min</span><span>≥5 min</span><span data-en="No data">Saknas</span></div>
         </div>
         <div id="totalControls" hidden>
-          <label><span data-en="All stops · per service day">Alla hållplatser · per trafikdygn</span>
+          <label><span data-en="All stops">Alla hållplatser</span>
             <select id="totalMetric">
               <option value="delayed" data-en="Delayed departures">Försenade avgångar</option>
               <option value="seconds" data-en="Total delay in minutes">Total försening i minuter</option>
             </select>
           </label>
+          <label><span data-en="Group by">Gruppering</span>
+            <select id="totalPeriod">
+              <option value="auto">Auto</option>
+              <option value="day" data-en="Day">Dag</option>
+              <option value="week" data-en="Week">Vecka</option>
+              <option value="month" data-en="Month">Månad</option>
+              <option value="year" data-en="Year">År</option>
+            </select>
+          </label>
+          <section id="trendPages" hidden>
+            <button type="button" id="olderTotals" data-en="← Earlier">← Tidigare</button>
+            <small id="trendRange"></small>
+            <button type="button" id="newerTotals" data-en="Later →">Senare →</button>
+          </section>
         </div>
         <div id="coverage" role="status"></div>
         <div id="historyRows"></div>

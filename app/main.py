@@ -254,6 +254,7 @@ def replay_day(
     line: str = "",
     mode: str = "",
     trip: str = "",
+    stop_name: str = "",
     ui: UILanguage = "sv",
 ):
     if view in ("stations", "station_routes"):
@@ -265,7 +266,7 @@ def replay_day(
         updated, calls = store.summary
         kind = "routes" if view == "station_routes" else "stations"
         return dict(
-            replay(calls, kind, line, mode, "", int(time.time())),
+            replay(calls, kind, line, mode, "", int(time.time()), stop_name),
             updated=updated,
             hours=int(TTL.total_seconds() // 3600),
         )

@@ -281,7 +281,7 @@ def test_intermediate_station_requires_later_unskipped_call(gtfs):
     feeds.engine.ingest("updates", feed.SerializeToString(), now)
     skipped = search(feeds, parsed, 59.3429, 18.0491, now)
     assert not skipped["rows"]
-    assert skipped["message"].startswith("Inga direktavgångar till Medborgarplatsen")
+    assert skipped["message"].startswith("Ingen resa till Medborgarplatsen")
 
 
 def test_engine_expiry_and_reordering():
@@ -476,6 +476,95 @@ def test_late_departure_and_cancellation(timetable):
     assert suggested_lines(feeds, 59.3429, 18.0491, now) == [
         {"line": "4", "mode": "bus"}
     ]
+
+
+def connection_search(events=(), extra=(), dest="Medborgarplatsen", clock=1000):
+    trips = [
+        ("red", "14", "Liljeholmen", 1100, "Slussen", 1500),
+        ("green", "17", "Slussen", 1650, "Medborgarplatsen", 1710),
+        ("later", "19", "Slussen", 1900, "Medborgarplatsen", 1960),
+        *extra,
+    ]
+    rows = []
+    for trip, line, start, dep, end, arr in trips:
+        for seq, (name, stamp) in enumerate(((start, dep), (end, arr)), 1):
+            rows.append(
+                dict(
+                    service_date="20261216",
+                    trip_id=trip,
+                    line=line,
+                    mode="metro",
+                    destination=end,
+                    stop_id=name + line,
+                    stop_name=name,
+                    seq=seq,
+                    arr=stamp,
+                    dep=stamp,
+                    lat=59.31,
+                    lon=18.02,
+                    pickup=seq == 1,
+                )
+            )
+    table = SimpleNamespace(
+        rows=pl.DataFrame(rows), stop_names={r["stop_name"] for r in rows}
+    )
+    engine = Engine()
+    feed = pb.FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = 1000
+    for trip, seq, kind, stamp in events:
+        update = feed.entity.add(id=trip).trip_update
+        update.trip.trip_id = trip
+        update.trip.start_date = "20261216"
+        if kind == "cancel":
+            update.trip.schedule_relationship = pb.TripDescriptor.CANCELED
+        else:
+            event = update.stop_time_update.add(stop_sequence=seq)
+            if kind == "skip":
+                event.schedule_relationship = pb.TripUpdate.StopTimeUpdate.SKIPPED
+            else:
+                getattr(event, kind).time = stamp
+    engine.ingest("updates", feed.SerializeToString(), clock)
+    intent = dict(line="", mode="", destination=dest, stop="Liljeholmen")
+    return search(
+        SimpleNamespace(table=table, engine=engine, sl=list),
+        intent,
+        59.31,
+        18.02,
+        clock,
+    )
+
+
+def test_transfer_predictions_recheck_both_sides_of_change():
+    journey = connection_search()
+    assert journey["changes"] == 1
+    assert [r["trip_id"] for r in journey["rows"]] == ["red", "green"]
+    late = ("red", 2, "arrival", 1580)
+    missed = connection_search([late])["rows"]
+    assert missed[0]["arrival"] == 1580 and missed[1]["trip_id"] == "later"
+    saved = connection_search([late, ("green", 1, "departure", 1700)])["rows"]
+    assert saved[1]["leaves"] == 1700 and saved[1]["arrival"] == 1760
+    assert (
+        connection_search([("green", 2, "arrival", 2000)])["rows"][1]["trip_id"]
+        == "later"
+    )
+    assert (
+        connection_search([("green", 1, "cancel", 0)])["rows"][1]["trip_id"] == "later"
+    )
+    assert not connection_search([("red", 2, "skip", 0)])["rows"]
+    assert not connection_search([("red", 1, "departure", 990)])["rows"]
+    assert not connection_search([("red", 2, "arrival", 1800)])["rows"]
+
+
+def test_two_changes_and_delayed_direct_alternative():
+    third = ("last", "18", "Medborgarplatsen", 2100, "Farsta", 2700)
+    result = connection_search(extra=[third], dest="Farsta")
+    assert result["changes"] == 2
+    assert [leg["line"] for leg in result["rows"]] == ["14", "17", "18"]
+    direct = ("direct", "13", "Liljeholmen", 1150, "Medborgarplatsen", 1790)
+    assert connection_search(extra=[direct])["rows"][0]["trip_id"] == "direct"
+    delayed = connection_search([("direct", 2, "arrival", 2000)], extra=[direct])
+    assert delayed["changes"] == 1
 
 
 def test_calendar_exception_and_dst():
@@ -717,6 +806,30 @@ def test_station_delay_boundaries():
     station = replay(frame, "stations", "", "", "", 2000)["rows"][0]
     assert station["delay_counts"] == [2, 2, 4, 2, 2, 2]
     assert sum(station["delay_counts"]) == station["reported"] == len(delays) - 1
+
+
+def test_stop_popup_separates_modes_and_distant_namesakes():
+    frame = pl.DataFrame(
+        {
+            "stop_name": ["City"] * 5 + ["Other"],
+            "stop_id": ["a", "a", "b", "b", "c", "d"],
+            "lat": [59.3, 59.3, 59.7, 59.7, 59.3, 59.3],
+            "mode": ["bus", "metro", "bus", "bus", "train", "tram"],
+            "line": ["4", "4", "10", "10", "7", "3"],
+            "delay_seconds": [30, 600, 0, None, 10, 0],
+            "pickup": [True, True, True, True, False, True],
+        }
+    ).with_columns(dep=1000, lon=18.0)
+    rows = replay(frame, "stations", "", "", "", 2000, "City")["rows"]
+    near, far = sorted(rows, key=lambda row: row["lat"])
+    assert near["median"] == 315
+    lines = {(row["mode"], row["line"]): row for row in near["lines"]}
+    assert set(lines) == {("bus", "4"), ("metro", "4")}
+    assert lines["bus", "4"]["delay_counts"] == [0, 1, 0, 0, 0, 0]
+    assert lines["metro", "4"]["maximum"] == 600
+    assert far["lines"][0]["scheduled"] == 2 and far["lines"][0]["reported"] == 1
+    assert not replay(frame, "stations", "", "", "", 2000, "Unknown")["rows"]
+    assert "lines" not in replay(frame, "stations", "", "", "", 2000)["rows"][0]
 
 
 def test_gps_stops_after_last_map_view(monkeypatch):

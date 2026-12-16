@@ -80,6 +80,10 @@ nav button{white-space:nowrap;border-radius:12px}
 nav i{width:9px;height:9px;border-radius:50%}
 #source{bottom:22px;left:20px;padding:10px 14px;max-width:70vw}
 .result{font-size:14px;text-align:left;width:100%;padding:14px 0;gap:12px;border-top:1px solid #e7eceb;border-radius:0;font-weight:600}
+.leg-end,.journey-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.leg-end{color:#496363;font-size:12px;margin:-4px 0 10px 6px}
+.leg-end span:last-child{font-variant-numeric:tabular-nums}
+.journey-actions button{background:#edf5f2;color:#006956;flex:auto;padding:10px 6px}
 .route{padding:4px 8px;min-width:38px;border-radius:9px;font-weight:700;color:white;text-align:center}
 .foot{font-weight:400;margin-top:4px}
 .times{margin-left:auto;text-align:right;font-size:16px;white-space:nowrap}
@@ -229,7 +233,9 @@ nav i{width:9px;height:9px;border-radius:50%}
 .switch button{flex:1;padding:8px 1px}
 #byStop{flex:1.55}
 #routeFilters[hidden]{display:none}
-#totalControls{margin-top:12px}
+#totalControls{display:grid;grid-template-columns:minmax(0,1fr) 30%;gap:6px;margin-top:8px}
+#trendPages{display:flex;align-items:center;justify-content:space-between;grid-column:1/-1;color:#496363}
+#trendPages button{padding:5px;color:#006956}
 .trend,.trend-detail{display:grid;gap:8px;font-variant-numeric:tabular-nums}
 .trend{--height:clamp(100px,17dvh,180px);grid-template-columns:auto minmax(0,1fr);overflow:hidden;font-size:11px;color:#496363}
 .trend-scale{height:var(--height);margin-top:22px;text-align:right}
@@ -237,7 +243,7 @@ nav i{width:9px;height:9px;border-radius:50%}
 .trend-scale span:after{content:"";position:absolute;left:calc(100% + 8px);top:0;width:410px;border-top:1px dashed #dfe7e5}
 .trend-scale span:first-child:after{border-top:1px solid #92aba7}
 .trend-plot{position:relative;display:flex;overflow-x:auto;padding:22px 14px 24px;scrollbar-width:thin}
-#historyRows .day-total{flex:1 0 12px;min-width:12px;container-type:inline-size;position:relative;justify-content:center;align-items:end;height:var(--height);border:0;padding:0;background:none;outline-offset:-2px}
+#historyRows .day-total{flex:1 0 0;min-width:0;container-type:inline-size;position:relative;justify-content:center;align-items:end;height:var(--height);border:0;padding:0;background:none;outline-offset:-2px}
 .day-total i{position:relative;width:min(76%,64px);min-height:2px;background:#e58451;border-radius:4px 4px 0 0;font-style:normal}
 .day-total:is(:hover,[aria-pressed=true]) i{background:#bd431b}
 .day-total i.unreported{background:#95a5ac}
@@ -248,9 +254,10 @@ nav i{width:9px;height:9px;border-radius:50%}
 @container (width < 92px){.day-total b{display:none}}
 @container (width < 40px){.day-total:nth-last-child(even) time{display:none}}
 @container (width < 20px){.day-total:not(:nth-last-child(4n+1)) time{display:none}}
-.trend-detail{grid-template-columns:1fr auto;gap:2px 6px;border-radius:10px;padding:8px 12px;background:#f1f6f5}
+@container (width < 10px){.day-total:not(:nth-last-child(8n+1)) time{display:none}}
+.trend-detail{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 6px;border-radius:10px;padding:8px 12px;background:#f1f6f5}
 .trend-detail strong{color:#a03915}
-.trend-detail small{grid-column:1/-1;color:#496363}
+.trend-detail small{width:100%;color:#496363}
 .switch [aria-pressed=true],#play{background:var(--ink);color:white}
 .filters{margin:10px 0}
 .filters>*{flex:1;min-width:0}
@@ -286,6 +293,9 @@ nav i{width:9px;height:9px;border-radius:50%}
 #delayHistory:hover{background:#006956}
 .station-summary{font:14px/1.4 system-ui;color:var(--ink);max-height:max(128px,calc(100dvh - 220px));overflow:auto;overscroll-behavior:contain}
 .station-summary strong{display:block;font-size:17px}
+.station-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;color:#496363}
+.station-line select{flex:1 1 152px;min-width:0;max-width:100%;padding:7px 5px;color:var(--ink);font:inherit;background:#f1f6f5;border:1px solid #cddbd6;border-radius:8px}
+@media(pointer:coarse){.station-line select{font-size:16px;min-height:42px}}
 .station-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
 .station-stats div{padding:8px;background:#edf5f2;border-radius:9px}
 .station-stats b{display:block;font-size:clamp(14px,4vw,18px);font-variant-numeric:tabular-nums;white-space:nowrap}

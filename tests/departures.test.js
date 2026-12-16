@@ -14,7 +14,7 @@ function page(t,lang,handle,configure=()=>{},extra=''){
     w.eval(read('vendor/leaflet.js'));
     w.L.maplibreGL=()=>({addTo(){}});
     w.fetch=async(url,options)=>{
-        const data=await handle(url.pathname,options.body?JSON.parse(options.body):null);
+        const data=await handle(url.pathname,options.body?JSON.parse(options.body):null,url.searchParams);
         return {ok:true,json:async()=>data};
     };
     configure(w);
@@ -194,6 +194,77 @@ test('history switches from dated journeys to rolling stops and daily Trino tota
     assert.ok($('totalControls').hidden);
 });
 
+test('connecting journeys show line colours, change time, estimates and map pins',async t=>{
+    let queries=0;
+    const {w,$}=page(t,'sv',url=>{
+        if(url!=='/api/ask')return [];
+        queries++;
+        const first={line:'14',mode:'metro',destination:'Mörby centrum via T-Centralen',
+            lat:59.31,lon:18.02,stop_name:'Liljeholmen',dep:1000,leaves:1000,arrival:1400,
+            predicted:true,target_name:'Slussen',expected:1000};
+        const last={line:'17',mode:'metro',destination:'Skarpnäck',stop_name:'Slussen',
+            lat:59.32,lon:18.07,dep:1580,expected:1640,leaves:1640,arrival:1700,predicted:true,
+            target_name:'Medborgarplatsen',end_lat:59.315,end_lon:18.073};
+        return {message:'Medborgarplatsen · 1 byte',changes:1,rows:[first,last]};
+    });
+    $('fromStation').value='Liljeholmen';
+    $('query').value='Medborgarplatsen';
+    w.document.querySelector('form').requestSubmit();
+    await settle();
+    assert.match($('message').textContent,/1 byte/);
+    const text=$('results').textContent;
+    assert.match(text,/Röda linjen mot Mörby centrum via T-Centralen/);
+    assert.match(text,/Byt vid Slussen · 4 min för byte/);
+    assert.match(text,/Gröna linjen mot Skarpnäck/);
+    assert.match(text,/Medborgarplatsen.*Beräknad/);
+    assert.equal(w.document.querySelectorAll('.boarding').length,3);
+    $('results').querySelector('.journey-actions button:last-child').click();
+    await settle();
+    assert.equal(queries,2);
+    assert.equal(w.document.querySelectorAll('.boarding').length,3);
+});
+
+test('stop popup filters the selected station independently of the map',async t=>{
+    const stop={stop_name:'City & Park',lat:59.34,lon:18.05,scheduled:3,reported:2,
+        median:315,maximum:600,delay_counts:[0,1,0,0,0,1]};
+    const lines=[
+        {mode:'metro',line:'4',reported:1,scheduled:1,median:600,maximum:600,delay_counts:[0,0,0,0,0,1]},
+        {mode:'bus',line:'4',reported:1,scheduled:2,median:30,maximum:30,delay_counts:[0,1,0,0,0,0]}
+    ];
+    const requests=[];
+    const {w,$}=page(t,'sv',(url,body,params)=>{
+        if(params.get('view')==='station_routes')return {routes:[...lines,{mode:'tram',line:'9'}]};
+        if(params.get('view')==='stations'){
+            if(!params.has('stop_name'))return {rows:[stop]};
+            requests.push(params.get('stop_name'));
+            return {rows:[{...stop,lines}]};
+        }
+        return {rows:[],routes:[]};
+    },w=>{
+        w.cancelAnimationFrame=()=>{};
+        w.L.canvas=()=>({});
+        w.L.circleMarker=()=>({bindTooltip(){return this},on(){return this},addTo(){}});
+    },read('replay.js'));
+    w.mapForTest.fire('stopHistory',{station:stop});
+    await settle();
+    const card=w.document.querySelector('.station-summary');
+    const select=card.querySelector('select');
+    assert.deepEqual(Array.from(select.options,o=>o.text),['Alla linjer','Buss 4','Tunnelbana 4']);
+    const choose=value=>{
+        select.value=value;
+        select.dispatchEvent(new w.Event('change'));
+        return card.querySelector('.station-stats b').textContent;
+    };
+    assert.equal(choose('bus|4'),'+30 s');
+    assert.match(card.textContent,/1\/2 avgångar/);
+    assert.equal(card.querySelectorAll('tbody tr')[1].lastChild.textContent.replace(/\s/g,''),'100%');
+    assert.equal(choose('metro|4'),'+10 min');
+    assert.match(card.textContent,/1\/1 avgångar/);
+    assert.equal(choose(''),'+5 min 15 s');
+    assert.equal($('route').value,'');
+    assert.deepEqual(requests,['City & Park']);
+});
+
 test('daily chart handles empty, zero, unreported and long histories',async t=>{
     const rows=[];
     const {w,$}=page(t,'en',url=>url==='/api/history/totals'?{rows}:{rows:[],routes:[]},w=>{
@@ -218,16 +289,45 @@ test('daily chart handles empty, zero, unreported and long histories',async t=>{
     $('byTotals').click();
     await settle();
     const chart=$('historyRows');
+    assert.equal(chart.querySelectorAll('.day-total').length,13);
+    assert.match($('coverage').textContent,/Month/);
+    $('totalPeriod').value='day';
+    $('totalPeriod').dispatchEvent(new w.Event('change'));
+    assert.equal($('trendRange').textContent,'331–366 / 366');
+    $('olderTotals').click();
+    assert.equal($('trendRange').textContent,'295–330 / 366');
+    $('newerTotals').click();
     const bars=chart.querySelectorAll('.day-total');
-    assert.equal(bars.length,366);
+    assert.equal(bars.length,36);
     assert.equal(chart.querySelectorAll('.trend-scale span').length,4);
+    bars[35].click();
     assert.equal(chart.querySelector('strong').textContent,'–');
-    assert.ok(bars[365].title.includes('0 reported departures'));
-    bars[365].dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft'}));
+    assert.ok(bars[35].title.includes('0 reported departures'));
+    bars[35].dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft'}));
     assert.equal(chart.querySelector('strong').textContent,'522,512');
     assert.equal(chart.querySelector('.trend-detail time').textContent,'2026-12-31');
     assert.equal(chart.querySelectorAll('[aria-pressed=true]').length,1);
     assert.equal(chart.querySelectorAll('button[tabindex="0"]').length,1);
+});
+
+test('calendar totals keep all service days across weeks, leap days and years',()=>{
+    const {trendGroups}=require('../app/static/replay.js');
+    const daily=Array.from({length:1000},(_,i)=>({
+        day:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10),reported:8,delayed:3,seconds:72
+    }));
+    const weeks=trendGroups(daily.slice(0,100),'auto');
+    assert.equal(weeks.period,'week');
+    assert.equal(weeks.groups.length,15);
+    assert.equal(weeks.groups[0].end,'2024-01-07');
+    assert.equal(weeks.groups.at(-1).delayed,6);
+    const months=trendGroups(daily,'auto');
+    assert.equal(months.period,'month');
+    assert.equal(months.groups.length,33);
+    assert.equal(months.groups[1].days,29);
+    for(const field of ['reported','delayed','seconds']){
+        assert.equal(months.groups.reduce((n,r)=>n+r[field],0),1000*daily[0][field]);
+    }
+    assert.deepEqual(trendGroups(daily,'year').groups.map(r=>r.days),[366,365,269]);
 });
 
 test('a manual origin survives delayed station data and another location fix',async t=>{

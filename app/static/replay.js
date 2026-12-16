@@ -69,7 +69,38 @@ function delayChart(counts){
     return table;
 }
 
-if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt,matchingStation,delayShares};
+const trendLimit=36;
+function trendGroups(rows,period){
+    if(period==='auto'){
+        for(const unit of ['day','week','month','year']){
+            const result=trendGroups(rows,unit);
+            if(result.groups.length<=trendLimit || unit==='year')return result;
+        }
+    }
+    const groups=[];
+    for(const r of rows){
+        let key=r.day;
+        if(period==='year')key=key.slice(0,4);
+        if(period==='month')key=key.slice(0,7);
+        if(period==='week'){
+            const monday=new Date(r.day+'T00:00:00Z');
+            monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7);
+            key=monday.toISOString().slice(0,10);
+        }
+        if(groups.at(-1)?.key!==key){
+            groups.push({key,day:r.day,reported:0,delayed:0,seconds:0,days:0});
+        }
+        const group=groups.at(-1);
+        group.end=r.day;
+        group.days++;
+        group.reported+=r.reported;
+        group.delayed+=r.delayed;
+        group.seconds+=r.seconds??0;
+    }
+    return {period,groups};
+}
+
+if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt,matchingStation,delayShares,trendGroups};
 else setupReplay();
 
 function setupReplay(){
@@ -130,6 +161,8 @@ function setupReplay(){
         stations=[];
         $('filterStops').oninput=null;
         $('totalMetric').onchange=null;
+        $('totalPeriod').onchange=$('olderTotals').onclick=$('newerTotals').onclick=null;
+        $('trendPages').hidden=true;
         $('play').disabled=seek.disabled=true;
         $('playTime').textContent='';
         seek.value=0;
@@ -270,18 +303,32 @@ function setupReplay(){
             list.append(retry);
         }
     }
-    function showTotals(rows){
-        if(!rows.length){
+    function showTotals(daily){
+        if(!daily.length){
             coverage.textContent=t('Väntar på första dygnskörningen.','Waiting for the first daily update.');
             return;
         }
-        coverage.textContent=t('Trino · Uppdateras dagligen. Endast rapporterade förseningar räknas.','Trino · Updated daily. Only reported delays are counted.');
         const metric=$('totalMetric');
+        const interval=$('totalPeriod');
         const locale=ui==='sv'?'sv-SE':'en-GB';
         const number=new Intl.NumberFormat(locale,{maximumFractionDigits:1});
         const compact=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
-        let selected=rows.length-1;
+        let anchor=daily.at(-1).day;
         function render(){
+            const {groups,period}=trendGroups(daily,interval.value);
+            const index=groups.findIndex(r=>r.end>=anchor);
+            const end=groups.length-trendLimit*Math.floor((groups.length-1-index)/trendLimit);
+            const start=Math.max(0,end-trendLimit);
+            const rows=groups.slice(start,end);
+            let selected=index-start;
+            const label=interval.querySelector('[value="'+period+'"]').textContent;
+            coverage.textContent=label+' · '+daily[0].day+' – '+daily.at(-1).day+t(' · Uppdateras dagligen',' · Updated daily');
+            $('trendPages').hidden=groups.length<=trendLimit;
+            $('trendRange').textContent=(start+1)+'–'+end+' / '+groups.length;
+            $('olderTotals').disabled=start===0;
+            $('newerTotals').disabled=end===groups.length;
+            $('olderTotals').onclick=()=>{anchor=groups[start-1].end;render();};
+            $('newerTotals').onclick=()=>{anchor=groups[end].day;render();};
             const minutes=metric.value==='seconds';
             const values=rows.map(r=>minutes?r.seconds/60:r.delayed);
             const max=values.reduce((n,value)=>Math.max(n,value),1);
@@ -302,9 +349,11 @@ function setupReplay(){
             }
             const bars=rows.map((r,i)=>{
                 const value=r.reported?number.format(values[i])+(minutes?' min':''):'–';
-                const info=number.format(r.reported)+t(' rapporterade avgångar',' reported departures');
+                const range=r.day===r.end?r.day:r.day+' – '+r.end;
+                const days=period==='day'?'':r.days+t(' trafikdygn · ',' service days · ');
+                const info=days+number.format(r.reported)+t(' rapporterade avgångar',' reported departures');
                 const bar=node('button','','day-total');
-                bar.title=[r.day,value,info].join(' · ');
+                bar.title=[range,value,info].join(' · ');
                 bar.setAttribute('aria-label',bar.title);
                 bar.setAttribute('aria-pressed','false');
                 bar.tabIndex=-1;
@@ -312,15 +361,17 @@ function setupReplay(){
                 if(!r.reported)fill.className='unreported';
                 fill.style.height=100*values[i]/top+'%';
                 fill.append(node('b',value));
-                const [,month,date]=r.day.split('-');
-                bar.append(fill,node('time',Number(date)+'/'+Number(month)));
+                const [year,month,date]=r.key.split('-');
+                const tick=date?Number(date)+'/'+Number(month):month?month+'/'+year.slice(2):year;
+                bar.append(fill,node('time',tick));
                 bar.onclick=bar.onfocus=()=>{
                     bars[selected].tabIndex=-1;
                     bars[selected].setAttribute('aria-pressed','false');
                     selected=i;
+                    if(anchor<r.day || anchor>r.end)anchor=r.end;
                     bar.tabIndex=0;
                     bar.setAttribute('aria-pressed','true');
-                    detail.replaceChildren(node('time',r.day),node('strong',value),node('small',info));
+                    detail.replaceChildren(node('time',range),node('strong',value),node('small',info));
                 };
                 bar.onkeydown=e=>{
                     const next={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:rows.length-1}[e.key];
@@ -334,9 +385,8 @@ function setupReplay(){
             chart.append(scale,plot);
             list.replaceChildren(chart,detail);
             bars[selected].onclick();
-            plot.scrollLeft=bars[selected].offsetLeft-plot.clientWidth/2+bars[selected].offsetWidth/2;
         }
-        metric.onchange=render;
+        metric.onchange=interval.onchange=render;
         render();
     }
     function switchView(view,station=null){
@@ -375,7 +425,7 @@ function setupReplay(){
         if($('toggle').offsetWidth || innerWidth<=960 || innerHeight<=520)fold(true);
         map.setView(point(r),Math.max(14,map.getZoom()),{animate:false});
         const width=Math.min(340,innerWidth-72);
-        L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
+        return L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
             .setLatLng(point(r)).setContent(typeof label==='string'?node('div',label,'replay-tip'):label).openOn(map);
     }
     function dot(r,seconds,action,compact=false){
@@ -451,20 +501,53 @@ function setupReplay(){
     function showStations(recenter=true){
         const key=metric.value;
         const sorted=[...stations].sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
-        function stationInfo(r){
-            const card=node('div','','station-summary');
-            card.append(node('strong',r.stop_name),node('small',t('Senaste 72 timmarna','Last 72 hours')+' · '+route.selectedOptions[0].textContent));
+        function stationStats(r){
+            const body=node('div','');
+            body.setAttribute('aria-live','polite');
             const stats=node('div','','station-stats');
             for(const [name,value] of [['Median',r.median],['Max',r.maximum]]){
                 const column=node('div','');
                 column.append(node('small',name),node('b',delayText(value)));
                 stats.append(column);
             }
-            card.append(stats,node('small',r.reported+'/'+r.scheduled+t(' avgångar rapporterade',' departures reported')));
+            body.append(stats,node('small',r.reported+'/'+r.scheduled+t(' avgångar rapporterade',' departures reported')));
             if(r.reported && r.delay_counts){
-                card.append(delayChart(r.delay_counts),node('small',t('Tidiga avgångar räknas som i tid.','Early departures count as on time.')));
+                body.append(delayChart(r.delay_counts),node('small',t('Tidiga avgångar räknas som i tid.','Early departures count as on time.')));
             }
-            focus(r,card);
+            return body;
+        }
+        async function stationInfo(r){
+            const card=node('div','','station-summary');
+            const filter=node('label','','station-line');
+            const lines=node('select','');
+            lines.setAttribute('aria-label',t('Linje vid hållplatsen','Route at this stop'));
+            lines.add(new Option(route.selectedOptions[0].textContent,route.value));
+            lines.disabled=true;
+            filter.append(node('small',t('Senaste 72 timmarna','Last 72 hours')),lines);
+            card.append(node('strong',r.stop_name),filter,stationStats(r));
+            const popup=focus(r,card);
+            try{
+                const query=new URLSearchParams({view:'stations',stop_name:r.stop_name});
+                const {rows}=await request('replay?'+query);
+                if(!popup.isOpen())return;
+                const site=matchingStation(rows,r);
+                if(!site?.lines?.length)throw new Error(t('Inga linjer hittades.','No routes found.'));
+                const choices=site.lines.sort((a,b)=>vehicle(a).localeCompare(vehicle(b),ui,{numeric:true}));
+                lines.replaceChildren(new Option(t('Alla linjer','All routes'),''),
+                    ...choices.map(v=>new Option(vehicle(v),v.mode+'|'+v.line)));
+                lines.value=route.value;
+                if(lines.selectedIndex<0)lines.selectedIndex=0;
+                lines.disabled=false;
+                lines.onchange=()=>{
+                    card.lastChild.replaceWith(stationStats(choices[lines.selectedIndex-1]||site));
+                    popup.update();
+                };
+                lines.onchange();
+            }catch(error){
+                if(!popup.isOpen())return;
+                card.append(node('small',error.message));
+                popup.update();
+            }
         }
         function renderList(center=true){
             map.closePopup();

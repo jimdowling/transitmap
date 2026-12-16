@@ -234,7 +234,27 @@ def journeys(frame):
     )
 
 
-def stations(frame, now):
+def delay_stats(calls, *keys):
+    delay = pl.col("delay_seconds")
+    return calls.group_by(*keys).agg(
+        pl.len().alias("scheduled"),
+        delay.count().alias("reported"),
+        delay.median().alias("median"),
+        delay.max().alias("maximum"),
+        pl.concat_list(
+            (delay <= 0).sum(),
+            delay.is_between(1, 59).sum(),
+            delay.is_between(60, 239).sum(),
+            delay.is_between(240, 359).sum(),
+            delay.is_between(360, 599).sum(),
+            (delay >= 600).sum(),
+        ).alias("delay_counts"),
+    )
+
+
+def stations(frame, now, stop_name=""):
+    if stop_name:
+        frame = frame.filter(pl.col("stop_name") == stop_name)
     calls = frame.filter(
         pl.col("dep").is_between(now - int(TTL.total_seconds()), now, closed="right")
     )
@@ -254,32 +274,26 @@ def stations(frame, now):
     centers = points.group_by("station").agg(
         pl.col("lat").mean(), pl.col("lon").mean(), pl.col("stop_name").first()
     )
-    delay = pl.col("delay_seconds")
-    stats = (
-        calls.select("stop_id", "delay_seconds")
-        .join(points.select("stop_id", "station"), on="stop_id")
-        .group_by("station")
-        .agg(
-            pl.len().alias("scheduled"),
-            delay.count().alias("reported"),
-            delay.median().alias("median"),
-            delay.max().alias("maximum"),
-            pl.concat_list(
-                (delay <= 0).sum(),
-                delay.is_between(1, 59).sum(),
-                delay.is_between(60, 239).sum(),
-                delay.is_between(240, 359).sum(),
-                delay.is_between(360, 599).sum(),
-                (delay >= 600).sum(),
-            ).alias("delay_counts"),
-        )
+    columns = ["stop_id", "delay_seconds"]
+    if stop_name:
+        columns.extend(["mode", "line"])
+    calls = calls.select(columns).join(
+        points.select("stop_id", "station"), on="stop_id"
     )
+    stats = delay_stats(calls, "station")
+    if stop_name:
+        lines = (
+            delay_stats(calls, "station", "mode", "line")
+            .group_by("station")
+            .agg(pl.struct(pl.exclude("station")).alias("lines"))
+        )
+        stats = stats.join(lines, on="station")
     return (
         stats.join(centers, on="station").drop("station").sort("stop_name").to_dicts()
     )
 
 
-def replay(frame, view, line, mode, trip, now):
+def replay(frame, view, line, mode, trip, now, stop_name=""):
     if frame is None or frame.is_empty():
         return {"routes": [], "rows": []}
     if view == "routes":
@@ -289,7 +303,7 @@ def replay(frame, view, line, mode, trip, now):
     if mode:
         frame = frame.filter(pl.col("mode") == mode)
     if view == "stations":
-        rows = stations(frame, now)
+        rows = stations(frame, now, stop_name)
     elif view == "trips":
         rows = journeys(frame)
     else:

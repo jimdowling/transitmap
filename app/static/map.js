@@ -721,6 +721,42 @@ function row(item,title,subtitle,select,stop){
     btn.onclick=select;
     $('results').append(btn);
 }
+function showConnection(legs){
+    const results=$('results');
+    const metroNames=new Map([
+        [blue,t('Blå linjen','Blue line')],[red,t('Röda linjen','Red line')],[green,t('Gröna linjen','Green line')]
+    ]);
+    legs.forEach((leg,i)=>{
+        const previous=legs[i-1];
+        const heading=i?t('Byt här','Change here'):t('Kliv på här','Board here');
+        const stop=boardingStop(leg,heading);
+        const name=leg.mode==='metro'?metroNames.get(metroLines.get(leg.line)):null;
+        const title=(name||modes[leg.mode])+t(' mot ',' towards ')+leg.destination;
+        let note=leg.stop_name;
+        if(previous){
+            const wait=Math.floor((leg.leaves-previous.arrival)/60);
+            note=t('Byt vid ','Change at ')+note+' · '+wait+t(' min för byte',' min to change');
+        }else if(leg.walk){
+            note+=' · '+Math.ceil(leg.walk/60)+t(' min till fots',' min walk');
+        }
+        row(leg,title,note,()=>focusStop(stop),stop);
+        const end=node('div','','leg-end');
+        const estimate=leg.predicted?t('Beräknad','Estimated'):t('Tidtabell','Scheduled');
+        end.append(node('span','↓ '+leg.target_name),node('span',estimate+' '+clock(leg.arrival)));
+        results.append(end);
+    });
+    const last=legs.at(-1);
+    const destination=boardingStop({stop_name:last.target_name,lat:last.end_lat,lon:last.end_lon},t('Kliv av här','Get off here'));
+    const show=node('button',t('Visa målet','Show destination'));
+    show.onclick=()=>focusStop(destination);
+    destination.rows.push(show);
+    const refresh=node('button',t('Uppdatera resan','Refresh journey'));
+    refresh.onclick=()=>ask(question.text);
+    const controls=node('div','','journey-actions');
+    controls.append(show,refresh);
+    results.append(controls);
+    fitStops();
+}
 async function showTrip(v){
     if(v.at){
         if(await ask(v.line+t(' från ',' from ')+v.at)){
@@ -750,6 +786,11 @@ async function ask(text,direction='',suggestion){
         const res=await request('ask',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({...departurePoint(),text,direction,suggestion})});
         if(id!==pending)return;
+        if(res.changes){
+            message(res.message);
+            showConnection(res.rows);
+            return true;
+        }
         const {mode,line,destination}=res.intent;
         const service=[modes[mode],line].filter(Boolean).join(' ');
         const city=destination==='@city';

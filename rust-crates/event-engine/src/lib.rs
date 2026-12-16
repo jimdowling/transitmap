@@ -195,6 +195,35 @@ impl Engine {
         scheduled: i64,
         now: u64,
     ) -> (bool, Option<i64>) {
+        self.prediction(trip, date, seq, stop, (scheduled, None), now)
+    }
+
+    /// Use the arrival event if available, otherwise preserve the scheduled dwell time.
+    fn arrival(
+        &self,
+        trip: &str,
+        date: &str,
+        seq: u32,
+        stop: &str,
+        schedule: (i64, i64),
+        now: u64,
+    ) -> (bool, Option<i64>) {
+        let (arrival, departure) = schedule;
+        self.prediction(trip, date, seq, stop, (departure, Some(arrival)), now)
+    }
+}
+
+impl Engine {
+    fn prediction(
+        &self,
+        trip: &str,
+        date: &str,
+        seq: u32,
+        stop: &str,
+        (departure, arrival): (i64, Option<i64>),
+        now: u64,
+    ) -> (bool, Option<i64>) {
+        let scheduled = arrival.unwrap_or(departure);
         let Some(t) = self.lookup(trip, date, now) else {
             return (true, None);
         };
@@ -229,8 +258,16 @@ impl Engine {
                 _ => {}
             }
             if exact {
+                if let (Some(scheduled_arrival), Some(event)) = (arrival, &u.arrival) {
+                    if let Some(at) = event
+                        .time
+                        .or_else(|| event.delay.map(|d| scheduled_arrival + i64::from(d)))
+                    {
+                        return (true, Some(at));
+                    }
+                }
                 if let Some(at) = u.departure.as_ref().and_then(|e| e.time) {
-                    return (true, Some(at));
+                    return (true, Some(at - (departure - scheduled)));
                 }
             }
             delay = u
@@ -277,6 +314,10 @@ mod tests {
             },
             StopTimeUpdate {
                 stop_sequence: Some(13),
+                arrival: Some(StopTimeEvent {
+                    time: Some(1120),
+                    ..Default::default()
+                }),
                 departure: Some(StopTimeEvent {
                     time: Some(1200),
                     ..Default::default()
@@ -300,6 +341,11 @@ mod tests {
         assert_eq!(check(7), (true, Some(1050)));
         assert_eq!(check(8), (false, None));
         assert_eq!(check(13), (true, Some(1200)));
+        let arrive = |seq| e.arrival("abc", "20261215", seq, "s", (970, 1000), 901);
+        assert_eq!(arrive(7), (true, Some(1020)));
+        assert_eq!(arrive(8), (false, None));
+        assert_eq!(arrive(13), (true, Some(1120)));
+        assert_eq!(arrive(19), (true, None));
         assert_eq!(check(19), (true, None));
         assert_eq!(
             e.departure("abc", "20261216", 8, "s", 1000, 901),
