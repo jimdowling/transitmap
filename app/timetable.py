@@ -230,6 +230,15 @@ class Timetable:
             "stop_id"
         )
         self.stop_names = sorted(self.stops["stop_name"].unique())
+        self.boarding_stops = (
+            self.rows.lazy()
+            .filter(pl.col("pickup"))
+            .select("stop_name", "lat", "lon")
+            .unique()
+            .sort("stop_name", "lat", "lon")
+            .collect()
+            .rows()
+        )
         self.rail_stops = (
             self.rows.lazy()
             .filter(pl.col("pickup") & pl.col("mode").is_in(["metro", "train"]))
@@ -288,6 +297,11 @@ class Timetable:
                             v["date"] = day
                             break
                 meta = trips.get((v["date"], v["trip"]), ("?", "other", ""))
+                delay = gps.next_delay(v["trip"], v["date"], now)
+                if delay is None and history and (regional or not history.regional):
+                    report = history.recent_delays.get((v["date"], v["trip"]))
+                    if report and 0 <= now - report[0] < 420:
+                        v["delay_reported_at"], delay = report
                 vehicles.append(
                     dict(
                         v,
@@ -295,7 +309,7 @@ class Timetable:
                         mode=meta[1],
                         destination=meta[2],
                         regional=regional,
-                        delay_seconds=gps.next_delay(v["trip"], v["date"], now),
+                        delay_seconds=delay,
                     )
                 )
         else:

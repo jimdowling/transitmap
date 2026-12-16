@@ -95,6 +95,7 @@ class History:
         self.last_write = 0
         self.regional = None
         self.trips = {}
+        self.recent_delays = {}
         self.engine = Engine()
         self.fetch = fetch
         self.base = base
@@ -103,6 +104,20 @@ class History:
         with self.lock:
             for day, trip, seq, actual in engine.reported_departures():
                 self.pending[day, trip, seq] = actual
+
+    def refresh_delays(self, now):
+        # A restarted app can reopen RonDB before the next permitted trip update.
+        self.recent_delays = {
+            (day, trip): (actual, delay)
+            for day, frame in self.days.items()
+            for trip, actual, delay in frame.lazy()
+            .filter(pl.col("actual").is_between(now - 420, now, closed="right"))
+            .select("trip_id", "actual", "delay_seconds")
+            .sort("actual")
+            .unique("trip_id", keep="last")
+            .collect()
+            .iter_rows()
+        }
 
     def flush(self, project, table, budget):
         today = datetime.now(TZ).date()
@@ -152,6 +167,7 @@ class History:
                         self.pending.pop(k)
             self.days = {k: v for k, v in self.days.items() if k in keys}
             self.last_write = int(time.time())
+            self.refresh_delays(self.last_write)
 
     def load_regional_days(self, keys, today, budget):
         for day in keys:

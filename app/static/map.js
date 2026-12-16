@@ -7,7 +7,8 @@ const modes = {
     train:t('Tåg','Train'),tram:t('Spårvagn','Tram'),ferry:t('Båt','Ferry')
 };
 const vehicle = v => (modes[v.mode] || t('Linje','Line'))+' '+v.line;
-const delayLabel = v => v.delay_seconds>0?' · '+delayText(v.delay_seconds):'';
+const delayLabel = v => v.delay_seconds>0?' · '+delayText(v.delay_seconds)+
+    (v.delay_reported_at?t(' vid senaste avgång',' at last departure'):''):'';
 const ago = stamp => age(stamp)+t(' s sedan','s ago');
 const languageLink=$('language');
 const otherLanguage=new URL(location.href);
@@ -214,6 +215,10 @@ function stopActions(el,station){
         action.onclick=()=>{
             stopMenu.hidePopover();
             map.fire('stopHistory',{station});
+        };
+        $('saveStop').onclick=()=>{
+            stopMenu.hidePopover();
+            map.fire('saveFavorite',{station});
         };
         if(!stopMenu.matches(':popover-open'))stopMenu.showPopover();
         stopMenu.style.left=Math.max(8,Math.min(x,innerWidth-stopMenu.offsetWidth-8))+'px';
@@ -434,7 +439,7 @@ $('clearFrom').onclick=()=>{
     showSuggestions();
     fromStation.focus({preventScroll:true});
 };
-function locationAt(point,label,gps=false) {
+function locationAt(point,label,gps=false,station='') {
     if(replaying)return;
     initialView=false;
     origin=point;
@@ -444,7 +449,7 @@ function locationAt(point,label,gps=false) {
     $('place').textContent=label+t(' · Ändra på kartan',' · Tap map to change');
     map.setView(point,Math.max(map.getZoom(),initialZoom),{animate:false});
     revealOrigin();
-    setFrom(automatic?'':fromStation.value);
+    setFrom(station || (automatic?'':fromStation.value),!!station);
     if(gps && !fromStation.value.trim()){
         autoPoint=point;
         fillFrom(point);
@@ -549,7 +554,9 @@ function draw(){
         const vehicles=[...stopped,...snapshot.vehicles.filter(matches)];
         if(filtered){
             showLine.disabled=!vehicles.length;
-            const label=vehicles.length?t('Visa på kartan','Show on map'):t('Inga fordon','No vehicles');
+            const waiting=selectedDelay && ![...observed,...snapshot.vehicles].some(v=>v.delay_seconds!=null);
+            const label=vehicles.length?t('Visa på kartan','Show on map'):
+                waiting?t('Väntar på förseningsdata…','Waiting for delays…'):t('Inga fordon','No vehicles');
             if(showLine.textContent!==label)showLine.textContent=label;
             showLine.onclick=()=>fitVehicles(vehicles);
         }

@@ -114,6 +114,108 @@ test('imagery service failure leaves the street map usable',async t=>{
     assert.equal($('mapNote').textContent,'Could not load aerial imagery.');
 });
 
+test('favorite pins persist, fill From with the nearest boarding stop and can be edited',async t=>{
+    const calls=[];
+    function favoritesPage(saved){
+        return page(t,'sv',(url,body)=>{
+            if(url==='/api/boarding-stops')return [
+                ['Odenplan',59.3429,18.0491],['Slussen',59.32,18.07],['Busstorget',59.3202,18.072]
+            ];
+            if(url==='/api/suggestions')calls.push(body);
+            return [];
+        },w=>{
+            if(saved)w.localStorage.setItem(...saved);
+            w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+            w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+            w.confirm=()=>true;
+        },read('favorites.js'));
+    }
+    const {w,$}=favoritesPage();
+    w.mapForTest.fire('click',{latlng:w.L.latLng(59.3201,18.072)});
+    $('favorites').click();
+    $('addFavorite').click();
+    await settle();
+    assert.match($('favoriteStop').textContent,/Busstorget/);
+    $('favoriteName').value='Hem';
+    $('saveFavorite').click();
+    assert.equal($('favoriteDialog').open,false);
+    const key=w.localStorage.key(0);
+    const saved=favoritesPage([key,w.localStorage.getItem(key)]);
+    const field=saved.$;
+    const pin=saved.w.document.querySelector('.favorite-pin');
+    assert.match(pin.title,/Hem/);
+    pin.click();
+    await settle();
+    assert.equal(field('fromStation').value,'Busstorget');
+    assert.equal(calls.at(-1).automatic,true);
+    assert.equal(calls.at(-1).lat,59.3201);
+    assert.ok(!JSON.stringify(calls).includes('Hem'));
+    field('favorites').click();
+    field('favoriteList').querySelector('button:last-child').click();
+    field('favoriteName').value='Jobbet';
+    field('saveFavorite').click();
+    assert.match(field('favoriteList').textContent,/Jobbet/);
+    field('clearFrom').click();
+    field('favorites').click();
+    field('favoriteList').querySelector('button').click();
+    assert.equal(field('fromStation').value,'Busstorget');
+    field('favorites').click();
+    field('favoriteList').querySelector('button:last-child').click();
+    field('removeFavorite').click();
+    assert.equal(saved.w.document.querySelector('.favorite-pin'),null);
+    assert.deepEqual(JSON.parse(saved.w.localStorage.getItem(key)),[]);
+});
+
+test('a favorite saved from a stop sends its stop name as the destination',async t=>{
+    const calls=[];
+    const {w,$}=page(t,'en',(url,body)=>{
+        if(url==='/api/ask')calls.push(body);
+        return {intent:{},message:'OK',rows:[]};
+    },w=>{
+        w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+        w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+    },read('favorites.js'));
+    w.mapForTest.fire('saveFavorite',{station:{stop_name:'Slussen',lat:59.32,lon:18.07}});
+    assert.equal($('favoriteName').value,'Slussen');
+    $('favoriteName').value='Work';
+    $('saveFavorite').click();
+    $('favorites').click();
+    $('favoriteList').querySelector('[aria-label="To Work"]').click();
+    await settle();
+    assert.equal(calls[0].text,'Slussen');
+    assert.ok(!JSON.stringify(calls).includes('Work'));
+});
+
+test('each delay filter selects only its band and recovers when data arrives',t=>{
+    const {w,$}=page(t,'en',()=>[],()=>{},`
+        window.updateVehicles=delays=>{
+            snapshot={timestamp:Date.now()/1000,live:true,vehicles:delays.map((delay_seconds,i)=>({
+                id:i,trip:String(i),mode:'bus',line:String(i),delay_seconds,lat:59.3429,lon:18.0491
+            }))};
+            map.getBounds=()=>({contains:()=>true});
+            draw();
+        };
+    `);
+    const buttons=Array.from($('delayKey').querySelectorAll('button'));
+    const displayed=()=>Array.from(w.document.querySelectorAll('.vehicle .marker'),el=>el.textContent);
+    assert.equal(buttons.length,5);
+    w.updateVehicles([null,null]);
+    buttons[0].click();
+    assert.equal($('showLine').textContent,'Waiting for delays…');
+    assert.deepEqual(displayed(),[]);
+    w.updateVehicles([null,0,1,60,180,300,600]);
+    buttons.forEach((button,index)=>{
+        if(index)button.click();
+        assert.deepEqual(displayed(),[String(index+2)]);
+        assert.equal(button.getAttribute('aria-pressed'),'true');
+    });
+    $('lineNumber').value='3';
+    $('lineNumber').oninput();
+    assert.deepEqual(displayed(),[]);
+    buttons[4].click();
+    assert.deepEqual(displayed(),['3']);
+});
+
 test('location selects the nearest rail stop for suggestions and destination searches',async t=>{
     const calls=[];
     const {w,$}=page(t,'sv',(url,body)=>{

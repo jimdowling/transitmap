@@ -15,6 +15,7 @@
   <script defer src="static/speech.js"></script>
   <script defer src="static/delays.js"></script>
   <script defer src="static/map.js"></script>
+  <script defer src="static/favorites.js"></script>
   <script defer src="static/replay.js"></script>
 </head>
 <body>
@@ -67,7 +68,8 @@
       <button id="toggle" aria-expanded="true" aria-controls="departures">
         <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg><span data-en="Find a departure">Sök avgång</span>
       </button>
-      <button id="locate" title="Använd min position" data-en-title="Use my location"><svg viewBox="0 0 24 24"><path d="M21 3L14 21l-3-8-8-3Z"/></svg><span data-en="Locate me">Min plats</span></button>
+      <button id="favorites" aria-haspopup="dialog" aria-controls="favoriteDialog" aria-label="Favoriter" data-en-label="Favorites" title="Favoriter" data-en-title="Favorites"><span aria-hidden="true">★</span><span data-en="Favorites">Favoriter</span></button>
+      <button id="locate" aria-label="Använd min position" data-en-label="Use my location" title="Använd min position" data-en-title="Use my location"><svg viewBox="0 0 24 24"><path d="M21 3L14 21l-3-8-8-3Z"/></svg><span data-en="Locate me">Min plats</span></button>
     </div>
     <div id="departures">
     <form>
@@ -164,6 +166,30 @@
   <div id="stopMenu" popover="manual" role="dialog" aria-labelledby="menuStation">
     <strong id="menuStation"></strong>
     <button id="delayHistory" data-en="Historical delays">Historiska förseningar</button>
+    <button id="saveStop" data-en="★ Save as favorite">★ Spara som favorit</button>
   </div>
+  <dialog id="favoriteDialog" aria-labelledby="favoriteTitle">
+    <div class="favorite-head">
+      <strong id="favoriteTitle" data-en="Favorites">Favoriter</strong>
+      <button id="closeFavorites" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
+    </div>
+    <div id="favoritePicker">
+      <button id="addFavorite" data-en="+ Save the blue point">+ Spara den blå punkten</button>
+      <p id="favoriteHelp" data-en="Tap the map to move the blue point. Tap a favorite to fill From with its nearest stop.">Tryck på kartan för att flytta den blå punkten. Tryck på en favorit för att fylla i Från med närmaste hållplats.</p>
+      <div id="favoriteList"></div>
+    </div>
+    <form id="favoriteEditor" hidden>
+      <label for="favoriteName" data-en="Place name">Platsens namn</label>
+      <input id="favoriteName" required maxlength="50" autocomplete="off" placeholder="T.ex. Hem eller Jobbet" data-en-placeholder="E.g. Home or Work">
+      <small id="favoriteStop"></small>
+      <div class="favorite-actions">
+        <button type="button" id="removeFavorite" data-en="Delete">Ta bort</button>
+        <button type="button" id="cancelFavorite" data-en="Cancel">Avbryt</button>
+        <button type="submit" id="saveFavorite" data-en="Save">Spara</button>
+      </div>
+    </form>
+    <small id="favoriteWarning" role="status"></small>
+    <small data-en="Saved in this browser only.">Sparas bara i den här webbläsaren.</small>
+  </dialog>
 </body>
 </html>

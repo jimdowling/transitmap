@@ -124,6 +124,13 @@ def suggestions(point: DeparturePoint, ui: UILanguage = "sv"):
     )
 
 
+@app.get("/api/boarding-stops")
+def boarding_stops(ui: UILanguage = "sv"):
+    if not feeds.table:
+        raise timetable_error(ui)
+    return feeds.table.boarding_stops
+
+
 @app.post("/api/near")
 def near(point: Point):
     if (

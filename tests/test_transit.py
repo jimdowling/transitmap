@@ -340,7 +340,13 @@ def test_rail_origins_only_include_boarding_platforms(gtfs):
         "\n003,24:04:00,24:05:00,3,1,0\n003,24:10:00,24:11:00,2,2,1"
         "\n004,24:04:00,24:05:00,4,1,0\n004,24:10:00,24:11:00,2,2,1"
     )
-    assert make_timetable(gtfs).rail_stops == [
+    table = make_timetable(gtfs)
+    assert [row[0] for row in table.boarding_stops] == [
+        "Odenplan",
+        "Slussen",
+        "Stockholm City",
+    ]
+    assert table.rail_stops == [
         ("Slussen", 59.32, 18.07),
         ("Stockholm City", 59.33, 18.06),
     ]
@@ -627,6 +633,27 @@ def test_regional_train_markers_use_regional_ids(timetable):
         "positions", msg.SerializeToString(), msg.header.timestamp
     )
     now = msg.header.timestamp
+    history = feeds.history
+    history.days = {
+        "20261215": pl.DataFrame(
+            {
+                "trip_id": ["001"] * 4,
+                "actual": [now - 60, now - 480, now + 1, now - 20],
+                "delay_seconds": [50, 70, 100, 170],
+            }
+        ),
+    }
+    history.refresh_delays(now)
+    restored = timetable.snapshot(feeds.engine, now, history)["vehicles"][0]
+    assert restored["delay_seconds"] == 170
+    assert restored["delay_reported_at"] == now - 20
+    history.refresh_delays(now + 421)
+    assert not history.recent_delays
+    assert (
+        timetable.snapshot(feeds.engine, now, history)["vehicles"][0]["delay_seconds"]
+        is None
+    )
+    history.refresh_delays(now)
     msg.ClearField("entity")
     update = msg.entity.add(id="trip").trip_update
     update.trip.trip_id = "001"
@@ -643,6 +670,7 @@ def test_regional_train_markers_use_regional_ids(timetable):
     train = snap["vehicles"][0]
     assert snap["feed"] == "Regional"
     assert train["delay_seconds"] == 330
+    assert "delay_reported_at" not in train
     assert engine.next_delay("001", "20261216", now) is None
     assert engine.next_delay("001", "20261215", now + 51) == -30
     assert engine.next_delay("001", "20261215", now + 421) is None
