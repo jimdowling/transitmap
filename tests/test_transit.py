@@ -8,7 +8,14 @@ from zipfile import ZipFile
 
 import polars as pl
 import pytest
-from departures import SCHEMA, TTL, write_departures
+from departures import (
+    REGIONAL_VERSION,
+    SCHEMA,
+    SWEDEN_VERSION,
+    TTL,
+    departure_group,
+    write_departures,
+)
 from event_engine import Engine
 from feeds import BURST, Feeds, reserve
 from google.transit import gtfs_realtime_pb2 as pb
@@ -635,6 +642,26 @@ def test_replay_summary_and_trip(timetable):
     assert missing["delay_counts"] == [0] * 6
 
 
+@pytest.mark.parametrize("version", [REGIONAL_VERSION, SWEDEN_VERSION])
+def test_liquid_layout_and_daily_materialization(version):
+    project = Mock()
+    create = project.get_feature_store.return_value.get_or_create_feature_group
+    group = create.return_value
+    group.partition_key = []
+    group.clustered_by = ["service_date", "line"]
+    assert departure_group(project, version) is group
+    options = create.call_args.kwargs
+    assert options["clustered_by"] == ["service_date", "line"]
+    assert "partition_key" not in options and "features" not in options
+    assert options["time_travel_format"] == "DELTA"
+    assert options["stream"] and options["online_enabled"] and options["ttl_enabled"]
+    assert options["ttl"].total_seconds() == 259200
+    assert options["offline_backfill_every_hr"] == "0 15 3 ? * * *"
+    group.partition_key = ["service_date"]
+    with pytest.raises(ValueError, match="Unexpected Delta layout"):
+        departure_group(project, version)
+
+
 def test_stream_keeps_event_time_across_report_updates(timetable):
     day = "20261215"
     schedule = scheduled(timetable.rows, day)
@@ -647,6 +674,7 @@ def test_stream_keeps_event_time_across_report_updates(timetable):
         assert "storage" not in call.kwargs
         rows = call.args[0]
         assert rows.columns == list(SCHEMA)
+        assert rows.schema == SCHEMA
         assert rows["departure_time"].dt.epoch("s").equals(rows["dep"])
     assert second.args[0]["actual"].to_list() == [123]
 

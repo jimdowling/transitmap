@@ -5,7 +5,13 @@ import time
 from datetime import datetime, timedelta
 
 import polars as pl
-from departures import TTL, DepartureStore, write_departures
+from departures import (
+    REGIONAL_VERSION,
+    SWEDEN_VERSION,
+    TTL,
+    DepartureStore,
+    write_departures,
+)
 from event_engine import Engine
 from timetable import PRIMARY, TZ, parse
 
@@ -104,7 +110,9 @@ class History:
         with self.io:
             if self.store is None:
                 self.store = DepartureStore(
-                    project, budget.connect, 3 if self.regional else 4
+                    project,
+                    budget.connect,
+                    REGIONAL_VERSION if self.regional else SWEDEN_VERSION,
                 )
             if self.regional:
                 self.load_regional_days(keys, today, budget)

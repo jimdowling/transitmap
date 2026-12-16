@@ -1,7 +1,4 @@
-"""Maintain the line layout of recently materialized Delta partitions."""
-
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+"""Incrementally liquid-cluster the daily Delta materialization."""
 
 
 def install(project):
@@ -25,15 +22,15 @@ def optimize():
     spark = SparkSession.builder.getOrCreate()
     spark.conf.set("spark.databricks.delta.optimize.maxFileSize", "8388608")
     fs = hopsworks.login().get_feature_store()
-    day = datetime.now(ZoneInfo("Europe/Stockholm")).date() - timedelta(days=4)
     for group in fs.get_feature_groups("sl_departures"):
-        if group.version in (3, 4):
-            metrics = group.optimize(
-                strategy="zorder",
-                columns=["line"],
-                where=f"service_date >= '{day:%Y%m%d}'",
+        if not group.clustered_by:
+            continue
+        columns = group.get_clustering_columns()
+        if columns != group.clustered_by:
+            raise RuntimeError(
+                f"Unexpected Delta clustering for v{group.version}: {columns}"
             )
-            print(group.name, group.version, metrics)
+        print(group.name, group.version, columns, group.optimize())
 
 
 if __name__ == "__main__":

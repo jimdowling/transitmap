@@ -9,33 +9,36 @@ from timetable import PRIMARY
 
 TTL = timedelta(hours=72)
 MATERIALIZE = "0 15 3 ? * * *"
+REGIONAL_VERSION = 5
+SWEDEN_VERSION = 6
+CLUSTER_COLUMNS = ["service_date", "line"]
 SCHEMA = {
-    "service_date": ("string", "varchar(8)", "Stockholm service day as YYYYMMDD"),
-    "trip_id": ("string", "varchar(64)", "GTFS trip identifier"),
-    "seq": ("int", None, "Stop sequence within the trip"),
-    "line": ("string", "varchar(32)", "Public line number"),
-    "mode": ("string", "varchar(16)", "Transport mode"),
-    "destination": ("string", "varchar(255)", "Trip headsign"),
-    "stop_id": ("string", "varchar(64)", "GTFS platform identifier"),
-    "stop_name": ("string", "varchar(160)", "Public stop name"),
-    "lat": ("double", None, "Platform latitude"),
-    "lon": ("double", None, "Platform longitude"),
-    "dep": ("bigint", None, "Scheduled departure in Unix seconds"),
-    "pickup": ("boolean", None, "Passengers may board here"),
-    "actual": ("bigint", None, "Confirmed departure in Unix seconds, if reported"),
-    "delay_seconds": ("bigint", None, "Actual minus scheduled departure in seconds"),
-    "departure_time": ("timestamp", None, "Scheduled departure in UTC for expiry"),
+    "service_date": pl.String,
+    "trip_id": pl.String,
+    "seq": pl.Int32,
+    "line": pl.String,
+    "mode": pl.String,
+    "destination": pl.String,
+    "stop_id": pl.String,
+    "stop_name": pl.String,
+    "lat": pl.Float64,
+    "lon": pl.Float64,
+    "dep": pl.Int64,
+    "pickup": pl.Boolean,
+    "actual": pl.Int64,
+    "delay_seconds": pl.Int64,
+    "departure_time": pl.Datetime("us", "UTC"),
 }
 
 
-def departure_group(project, version=3):
-    from hsfs.feature import Feature
-
-    return project.get_feature_store().get_or_create_feature_group(
+def departure_group(project, version):
+    # Infer from the typed first batch. Explicit features trigger a delta-rs
+    # empty-table write, but liquid clustering needs the Spark materializer.
+    group = project.get_feature_store().get_or_create_feature_group(
         name="sl_departures",
         version=version,
         primary_key=PRIMARY,
-        partition_key=["service_date"],
+        clustered_by=CLUSTER_COLUMNS,
         event_time="departure_time",
         time_travel_format="DELTA",
         online_enabled=True,
@@ -45,21 +48,23 @@ def departure_group(project, version=3):
         offline_backfill_every_hr=MATERIALIZE,
         statistics_config=False,
         description="SL departures and confirmed delays. Online for 72 hours and archived daily.",
-        features=[
-            Feature(name, dtype, online_type=online, description=description)
-            for name, (dtype, online, description) in SCHEMA.items()
-        ],
     )
+    if group.partition_key or group.clustered_by != CLUSTER_COLUMNS:
+        raise ValueError(f"Unexpected Delta layout for sl_departures version {version}")
+    return group
 
 
 def write_departures(group, frame):
     # Keep both consumers of the stream, but let the daily job drain the offline side.
-    rows = frame.with_columns(
-        pl.col("service_date").cast(pl.String),
-        pl.from_epoch("dep", time_unit="s")
-        .dt.replace_time_zone("UTC")
-        .alias("departure_time"),
-    ).select(*SCHEMA)
+    rows = (
+        frame.with_columns(
+            pl.from_epoch("dep", time_unit="s")
+            .dt.replace_time_zone("UTC")
+            .alias("departure_time"),
+        )
+        .select(*SCHEMA)
+        .cast(SCHEMA)
+    )
     for batch in rows.iter_slices(100_000):
         group.insert(
             batch,
@@ -81,14 +86,7 @@ class DepartureStore:
         self.chart_lock = threading.Lock()
 
     def read_online(self, columns, predicate, args):
-        types = {
-            "string": pl.String,
-            "int": pl.Int32,
-            "bigint": pl.Int64,
-            "double": pl.Float64,
-            "boolean": pl.Boolean,
-        }
-        schema = {col: types[SCHEMA[col][0]] for col in columns}
+        schema = {col: SCHEMA[col] for col in columns}
         sql = f"SELECT {','.join(columns)} FROM {self.table} WHERE {predicate}"
         frames = []
         with (
