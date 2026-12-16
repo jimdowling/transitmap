@@ -1,0 +1,321 @@
+'use strict';
+
+function delayColor(seconds){
+    if(seconds==null)return '#95a5ac';
+    if(seconds<0)return '#2662be';
+    if(seconds<60)return '#007c61';
+    return seconds<300?'#d87a09':'#c53036';
+}
+
+function timeline(stops){
+    // A delayed departure can be later than a subsequent unreported timetable time.
+    let previous=0;
+    return stops.map(stop=>previous=Math.max(previous,stop.actual??stop.dep));
+}
+
+function progressAt(times,stamp){
+    const next=times.findIndex(time=>time>stamp);
+    if(next===-1)return {index:times.length-1,fraction:0};
+    if(!next)return {index:0,fraction:0};
+    const index=next-1;
+    return {index,fraction:(stamp-times[index])/(times[next]-times[index])};
+}
+
+if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt};
+else setupReplay();
+
+function setupReplay(){
+    const day=$('day'),route=$('route'),runs=$('runs'),metric=$('metric'),seek=$('seek');
+    const list=$('historyRows'),coverage=$('coverage');
+    const layer=L.layerGroup();
+    const renderer=L.canvas({padding:0.3});
+    const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'});
+    const point=r=>[r.lat,r.lon];
+    const stamp=seconds=>new Date(seconds*1000).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm'});
+    const at=seconds=>clock(seconds)+(new Date(seconds*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})>day.value?' +1':'');
+    let summary=false,token=0,allRoutes=[],stations=[],animation,liveView,selected;
+    function stop(){
+        cancelAnimationFrame(animation);
+        animation=null;
+        $('play').textContent=t('Spela','Play');
+    }
+    function reset(){
+        stop();
+        map.closePopup();
+        layer.clearLayers();
+        list.replaceChildren();
+        list.scrollTop=0;
+        selected=null;
+        stations=[];
+        $('filterStops').oninput=null;
+        $('play').disabled=seek.disabled=true;
+        $('playTime').textContent='';
+        seek.value=0;
+        coverage.textContent='';
+    }
+    function fold(hide){
+        expand(!hide);
+        $('fold').setAttribute('aria-expanded',String(!hide));
+    }
+    $('fold').onclick=()=>{
+        if(window.matchMedia('(max-width:960px),(max-height:520px)').matches)fold(!$('panel').classList.contains('collapsed'));
+    };
+    function toggle(){
+        if(recorder?.state==='recording')return;
+        replaying=!replaying;
+        ++token;
+        ++pending;
+        reset();
+        $('history').setAttribute('aria-pressed',String(replaying));
+        document.body.classList.toggle('replaying',replaying);
+        fold(false);
+        if(replaying){
+            pauseRefresh();
+            liveView=[map.getCenter(),map.getZoom()];
+            draw();
+            pin.remove();
+            layer.addTo(map);
+            day.max=today();
+            day.value=day.value||day.max;
+            load(true);
+        }else{
+            layer.remove();
+            pin.addTo(map);
+            map.setView(...liveView,{animate:false});
+            if(!$('results').childElementCount){
+                message('');
+                $('examples').style.display='';
+            }
+            refresh();
+        }
+    }
+    $('history').onclick=$('live').onclick=toggle;
+    function fit(rows){
+        if(!rows.length)return;
+        const panel=$('panel').getBoundingClientRect();
+        const beside=innerWidth-panel.right>215;
+        map.fitBounds(rows.map(point),{
+            paddingTopLeft:[beside?panel.right+25:25,30],
+            paddingBottomRight:[25,beside?40:Math.max(30,innerHeight-panel.top+12)],
+            maxZoom:15,animate:false
+        });
+    }
+    function routeOptions(){
+        const previous=route.value;
+        const options=allRoutes.map(r=>new Option(vehicle(r),r.mode+'|'+r.line));
+        if(summary && options.length)options.unshift(new Option(t('Alla linjer','All routes'),''));
+        route.replaceChildren(...options);
+        const defaultRoute=summary?'':'bus|4';
+        for(const candidate of [previous,defaultRoute]){
+            if(options.some(o=>o.value===candidate)){
+                route.value=candidate;
+                break;
+            }
+        }
+        route.disabled=!options.length;
+    }
+    async function load(reloadRoutes=false,selectedRun=false){
+        const id=++token;
+        reset();
+        if(reloadRoutes){
+            allRoutes=[];
+            route.disabled=true;
+        }
+        if(!selectedRun)runs.replaceChildren();
+        runs.disabled=true;
+        if(!day.value || !day.checkValidity()){
+            coverage.textContent=t('Välj ett trafikdygn fram till i dag.','Choose a service date up to today.');
+            return;
+        }
+        coverage.textContent=t('Hämtar historik…','Loading history…');
+        const query=(view,fields={})=>request('replay?'+new URLSearchParams({day:day.value,view,...fields}));
+        try{
+            if(reloadRoutes){
+                const result=await query('routes');
+                if(id!==token)return;
+                allRoutes=result.routes.sort((a,b)=>a.line.localeCompare(b.line,'sv',{numeric:true})||a.mode.localeCompare(b.mode));
+            }
+            routeOptions();
+            if(!allRoutes.length){
+                coverage.textContent=t('Ingen historik för detta trafikdygn.','No history for this service date.');
+                return;
+            }
+            const [mode,line]=route.value.split('|');
+            const fields=line?{mode,line}:{};
+            if(summary){
+                const result=await query('stations',fields);
+                if(id!==token)return;
+                stations=result.rows;
+                showStations();
+                return;
+            }
+            if(!selectedRun){
+                const {rows}=await query('trips',fields);
+                if(id!==token)return;
+                if(!rows.length){
+                    coverage.textContent=t('Inga turer för vald linje.','No journeys on this route.');
+                    return;
+                }
+                const best=rows.reduce((a,b)=>b.reported>a.reported?b:a);
+                runs.replaceChildren(...rows.map(r=>new Option(
+                    at(r.dep)+'  '+r.start+' → '+r.end+'  ·  '+r.reported+'/'+r.stops,r.trip_id
+                )));
+                runs.value=best.trip_id;
+            }
+            runs.disabled=false;
+            const result=await query('journey',{...fields,trip:runs.value});
+            if(id===token)showTripReplay(result.rows);
+        }catch(e){
+            if(id!==token)return;
+            coverage.textContent=e.message;
+            const retry=node('button',t('Försök igen','Try again'));
+            retry.onclick=()=>load(true);
+            list.append(retry);
+        }
+    }
+    function switchView(daily){
+        summary=daily;
+        $('journeyControls').hidden=daily;
+        $('stationControls').hidden=!daily;
+        $('byTrip').setAttribute('aria-pressed',String(!daily));
+        $('byStop').setAttribute('aria-pressed',String(daily));
+        $('filterStops').value='';
+        if(daily)route.value='';
+        load(!allRoutes.length);
+    }
+    $('byTrip').onclick=()=>switchView(false);
+    $('byStop').onclick=()=>switchView(true);
+    day.onchange=()=>load(true);
+    route.onchange=()=>{$('filterStops').value='';load();};
+    runs.onchange=()=>load(false,true);
+    function item(title,subtitle,value,note,action){
+        const btn=node('button','');
+        const left=node('span',title),right=node('span',value);
+        left.append(node('small',subtitle));
+        right.append(node('small',note));
+        btn.append(left,right);
+        btn.onclick=action;
+        list.append(btn);
+        return btn;
+    }
+    function focus(r,label){
+        if($('toggle').offsetWidth || innerWidth<=960 || innerHeight<=520)fold(true);
+        map.setView(point(r),Math.max(14,map.getZoom()),{animate:false});
+        L.popup({autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
+            .setLatLng(point(r)).setContent(node('div',label,'replay-tip')).openOn(map);
+    }
+    function dot(r,seconds,action,compact=false){
+        return L.circleMarker(point(r),{
+            renderer,radius:(seconds==null?4:6)*(compact?0.65:1),color:'#fff',weight:compact?0.6:1,
+            fillColor:delayColor(seconds),fillOpacity:0.94,bubblingMouseEvents:false
+        }).bindTooltip(node('span',r.stop_name+' · '+delayText(seconds))).on('click',action).addTo(layer);
+    }
+    function showTripReplay(rows){
+        if(!rows.length){coverage.textContent=t('Turen saknas.','Journey unavailable.');return;}
+        const times=timeline(rows);
+        const start=times[0],end=times[times.length-1];
+        const count=rows.filter(r=>r.actual!=null).length;
+        coverage.textContent=count+'/'+rows.length+t(' rapporterade tider.',' reported times.')+
+            (count<rows.length?t(' Övriga enligt tidtabell.',' Other times scheduled.'):'')+
+            t(' Beräknad väg mellan hållplatser.',' Estimated path between stops.');
+        const badge=node('div',rows[0].line,'marker');
+        paintVehicle(badge,rows[0]);
+        L.polyline(rows.map(point),{color:badge.style.backgroundColor,weight:4,opacity:0.76,interactive:false}).addTo(layer);
+        const buttons=rows.map((r,i)=>{
+            const planned=t('Tidtabell ','Scheduled ')+stamp(r.dep);
+            const actual=r.actual==null?t('Ej rapporterad','Unreported'):stamp(r.actual)+' · '+delayText(r.delay_seconds);
+            const go=()=>{
+                stop();
+                move(times[i],i);
+                focus(r,r.stop_name+'\n'+planned+'\n'+actual);
+            };
+            dot(r,r.delay_seconds,go);
+            return item(r.stop_name,planned,r.actual==null?'–':stamp(r.actual),
+                r.actual==null?t('Ej rapporterad','Unreported'):delayText(r.delay_seconds),go);
+        });
+        const cursor=L.marker(point(rows[0]),{interactive:false,icon:L.divIcon({
+            html:badge,className:'replayVehicle',iconSize:[40,26]
+        })}).addTo(layer);
+        function move(time,chosen){
+            const {index,fraction}=progressAt(times,time);
+            const a=rows[index],b=rows[index+1]||a;
+            cursor.setLatLng([a.lat+(b.lat-a.lat)*fraction,a.lon+(b.lon-a.lon)*fraction]);
+            seek.value=time-start;
+            $('playTime').textContent=stamp(time);
+            const current=buttons[chosen??index];
+            if(selected!==current){
+                setVehicleDelay(badge,rows[chosen??index].delay_seconds);
+                selected?.classList.remove('selected');
+                current.classList.add('selected');
+                selected=current;
+                if(list.clientHeight && list.scrollHeight>list.clientHeight){
+                    list.scrollTop+=current.getBoundingClientRect().top-list.getBoundingClientRect().top;
+                }
+            }
+        }
+        seek.max=end-start;
+        $('play').disabled=seek.disabled=end<=start;
+        seek.oninput=()=>{stop();move(start+Number(seek.value));};
+        $('play').onclick=()=>{
+            if(animation){stop();return;}
+            map.closePopup();
+            fit(rows);
+            const initial=Number(seek.value)>=end-start?0:Number(seek.value);
+            const base=performance.now();
+            function tick(now){
+                const time=Math.min(end,start+initial+(now-base)*0.06);
+                move(time);
+                if(time<end)animation=requestAnimationFrame(tick);
+                else stop();
+            }
+            $('play').textContent=t('Paus','Pause');
+            animation=requestAnimationFrame(tick);
+        };
+        move(start);
+        fit(rows);
+    }
+    function showStations(recenter=true){
+        const key=metric.value;
+        const sorted=[...stations].sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
+        const count=sorted.reduce((n,r)=>n+r.reported,0);
+        const total=sorted.reduce((n,r)=>n+r.scheduled,0);
+        coverage.textContent=count+' / '+total+t(' avgångar rapporterade · Minus betyder tidig avgång.',' departures reported · Negative means early.');
+        function stationInfo(r){
+            focus(r,r.stop_name+'\nMedian '+delayText(r.median)+' · Max '+delayText(r.maximum)+'\n'+r.reported+'/'+r.scheduled+t(' rapporterade',' reported'));
+        }
+        function renderList(center=true){
+            map.closePopup();
+            layer.clearLayers();
+            list.replaceChildren();
+            list.scrollTop=0;
+            const query=$('filterStops').value.toLocaleLowerCase('sv').trim();
+            const hits=sorted.filter(r=>r.stop_name.toLocaleLowerCase('sv').includes(query));
+            for(const r of [...hits].reverse())dot(r,r[key],()=>stationInfo(r),hits.length>250);
+            let offset=0;
+            function more(){
+                for(const r of hits.slice(offset,offset+60)){
+                    const median='Median '+delayText(r.median),max='Max '+delayText(r.maximum);
+                    const btn=item(r.stop_name,r.reported+'/'+r.scheduled+t(' rapporterade',' reported'),
+                        key==='median'?median:max,key==='median'?max:median,()=>stationInfo(r));
+                    const mark=node('i','','delay-dot');
+                    mark.style.background=delayColor(r[key]);
+                    btn.firstChild.prepend(mark);
+                }
+                offset+=60;
+                if(offset<hits.length){
+                    const next=node('button',t('Visa fler','Show more'));
+                    next.onclick=()=>{next.remove();more();};
+                    list.append(next);
+                }
+            }
+            more();
+            if(!hits.length)list.textContent=t('Inga hållplatser hittades.','No stops found.');
+            if(!center)return;
+            if(route.value || query)fit(hits);
+            else fit([{lat:59.303,lon:17.99},{lat:59.36,lon:18.14}]);
+        }
+        $('filterStops').oninput=()=>renderList();
+        renderList(recenter);
+    }
+    metric.onchange=()=>{if(stations.length)showStations(false);};
+}

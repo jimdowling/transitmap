@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#132f30">
+  <title>Transitmap · Stockholm</title>
+  <script>if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.search)</script>
+  <link rel="stylesheet" href="static/vendor/leaflet.css">
+  <link rel="stylesheet" href="static/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="static/style.css">
+  <script defer src="static/vendor/leaflet.js"></script>
+  <script defer src="static/vendor/maplibre-gl.js"></script>
+  <script defer src="static/vendor/leaflet-maplibre-gl.js"></script>
+  <script defer src="static/speech.js"></script>
+  <script defer src="static/delays.js"></script>
+  <script defer src="static/map.js"></script>
+  <script defer src="static/replay.js"></script>
+</head>
+<body>
+  <main id="map" aria-label="Kollektivtrafiken i Stockholm" data-en-label="Stockholm transit map"></main>
+  <header>
+    <div class="brand">
+      <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#b9f260"/><path d="M8 11H28M18 11V26" fill="none" stroke="#132f30" stroke-width="4"/><g stroke="#132f30" fill="#b9f260" stroke-width="2.5"><circle cx="9" cy="11" r="3"/><circle cx="27" cy="11" r="3"/><circle cx="18" cy="26" r="3"/></g></svg>
+      Transitmap
+    </div>
+    <span class="city">Stockholm</span>
+    <button id="history" aria-pressed="false" aria-controls="archive" data-en="Replay">Historik</button>
+    <div id="mapState">
+      <div id="status" data-en="Connecting…">Ansluter…</div>
+      <div id="refreshTimer" role="progressbar" aria-label="Nästa positionsuppdatering" data-en-label="Next position refresh">
+        <span class="track"><span id="refreshFill"></span></span>
+        <span id="countdown"><span id="refreshLabel" class="wide"></span><span id="refreshTime"></span></span>
+      </div>
+    </div>
+    <time id="clock"></time>
+    <a id="language" href="?lang=en" lang="en" aria-label="Switch to English">EN</a>
+  </header>
+  <nav id="modes" aria-label="Trafikslag" data-en-label="Vehicle type"></nav>
+  <div id="mapTools">
+    <div id="lineFilter">
+      <label>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
+        <input id="lineNumber" aria-label="Filtrera kartan på linjenummer" data-en-label="Filter map by line number" placeholder="Linje" data-en-placeholder="Line" autocomplete="off" spellcheck="false" maxlength="16" enterkeyhint="go">
+      </label>
+      <button id="clearLine" aria-label="Rensa linjefilter" data-en-label="Clear line filter" hidden>×</button>
+      <button id="showLine" aria-live="polite" hidden></button>
+    </div>
+    <div id="delayKey" role="group" aria-labelledby="delayHeading"><strong id="delayHeading" data-en="Delay (min)">Försening (min)</strong></div>
+  </div>
+  <section id="panel">
+    <div class="cap">
+      <strong data-en="Find a departure">Sök avgång</strong>
+      <button id="toggle" aria-expanded="true" aria-controls="departures">
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg><span data-en="Find a departure">Sök avgång</span>
+      </button>
+      <button id="locate" title="Använd min position" data-en-title="Use my location"><svg viewBox="0 0 24 24"><path d="M21 3L14 21l-3-8-8-3Z"/></svg><span data-en="Locate me">Min plats</span></button>
+    </div>
+    <div id="departures">
+    <form>
+      <input id="query" aria-label="Fråga om en avgång" data-en-label="Ask about a departure" placeholder="Buss 4 mot Radiohuset" data-en-placeholder="Bus 4 towards Radiohuset" enterkeyhint="search" required maxlength="240" autocomplete="off">
+      <button type="button" id="mic" aria-label="Spela in en fråga" data-en-label="Record question" title="Ställ en fråga på svenska eller engelska" data-en-title="Record a question in Swedish or English"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+      <button type="submit" class="send" title="Sök" aria-label="Sök" data-en-title="Search" data-en-label="Search"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+    </form>
+    <div class="options">
+      <span id="place" data-en="Near Odenplan · Tap map to change">Vid Odenplan · Ändra på kartan</span>
+      <select id="lang" aria-label="Talspråk" title="Talspråk" data-en-label="Speech language" data-en-title="Speech language">
+        <option value="sv" selected>Svenska</option>
+        <option value="en" lang="en">English</option>
+        <option value="auto" data-en="Auto">Auto</option>
+      </select>
+    </div>
+    <small data-en="AI search uses your question and map location.">AI-sökningen använder din fråga och din plats på kartan.</small>
+    <meter id="level" aria-label="Mikrofonens ljudnivå" data-en-label="Microphone input level" min="0" max="1" value="0" hidden></meter>
+    <div id="message" role="status"></div>
+    <div id="results"></div>
+    <div id="examples"><button data-en="Bus 4">Buss 4</button><button data-en="Metro 17">T-bana 17</button><button data-en="Train 40">Pendeltåg 40</button></div>
+    </div>
+    <section id="archive" aria-label="Historik" data-en-label="Replay">
+      <div class="archive-head">
+        <button id="fold" aria-expanded="true" aria-controls="historyBody"><span data-en="Replay">Historik</span></button>
+        <button id="live" data-en="Back to live map">Till livekartan</button>
+      </div>
+      <div id="historyBody">
+        <div class="switch">
+          <button id="byTrip" aria-pressed="true" data-en="Journey">Enskild tur</button>
+          <button id="byStop" aria-pressed="false" data-en="Daily summary">Dygnsöversikt</button>
+        </div>
+        <div class="filters">
+          <label><span data-en="Service date">Trafikdygn</span><input id="day" type="date"></label>
+          <label><span data-en="Route">Linje</span><select id="route"></select></label>
+        </div>
+        <div id="journeyControls">
+          <select id="runs" aria-label="Välj tur" data-en-label="Select journey"></select>
+          <div class="transport">
+            <button id="play" data-en="Play">Spela</button>
+            <input id="seek" type="range" min="0" value="0" aria-label="Tid på turen" data-en-label="Journey time">
+            <output id="playTime" for="seek"></output>
+          </div>
+        </div>
+        <div id="stationControls" hidden>
+          <div class="filters">
+            <select id="metric" aria-label="Försening" data-en-label="Delay">
+              <option value="median" data-en="Median delay">Medianförsening</option>
+              <option value="maximum" data-en="Max delay">Maxförsening</option>
+            </select>
+            <input id="filterStops" type="search" placeholder="Sök hållplats" data-en-placeholder="Find a stop" aria-label="Sök hållplats" data-en-label="Find a stop">
+          </div>
+          <div class="legend"><span>−</span><span>0–59 s</span><span>1–4 min</span><span>≥5 min</span><span data-en="No data">Saknas</span></div>
+        </div>
+        <div id="coverage" role="status"></div>
+        <div id="historyRows"></div>
+      </div>
+    </section>
+  </section>
+  <div id="source"></div>
+</body>
+</html>

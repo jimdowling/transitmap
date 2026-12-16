@@ -163,6 +163,5 @@ cython_debug/
 .DS_Store
 .vscode
 
-# Dependency downloaded for production
-spark/*.jar
-deployment/tonal-vector-401814-d98ee53dbc02.json
+node_modules/
+app/static/vendor/

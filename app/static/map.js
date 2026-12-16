@@ -1,0 +1,437 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const ui = new URLSearchParams(location.search).get('lang')==='en'?'en':'sv';
+const t = (swedish,english) => ui==='sv'?swedish:english;
+const modes = {
+    all:t('Alla','All'),bus:t('Buss','Bus'),metro:t('Tunnelbana','Metro'),
+    train:t('Tåg','Train'),tram:t('Spårvagn','Tram'),ferry:t('Båt','Ferry')
+};
+const vehicle = v => (modes[v.mode] || t('Linje','Line'))+' '+v.line;
+const delayLabel = v => v.delay_seconds>0?' · '+delayText(v.delay_seconds):'';
+const ago = stamp => age(stamp)+t(' s sedan','s ago');
+if(ui==='en'){
+    document.documentElement.lang='en';
+    document.querySelectorAll('[data-en]').forEach(el=>el.textContent=el.dataset.en);
+    for(const [key,attr] of [['label','aria-label'],['title','title'],['placeholder','placeholder']]){
+        const source='data-en-'+key;
+        document.querySelectorAll('['+source+']').forEach(el=>el.setAttribute(attr,el.getAttribute(source)));
+    }
+    const link=$('language');
+    link.href='?lang=sv';
+    link.lang='sv';
+    link.textContent='SV';
+    link.setAttribute('aria-label','Byt till svenska');
+}
+$('lang').value=ui;
+$('query').oninvalid=e=>e.target.setCustomValidity(t('Skriv en fråga om en avgång.','Enter a departure question.'));
+$('query').oninput=e=>e.target.setCustomValidity('');
+const colors = {bus:'#deac14', metro:'#132f30', train:'#703cbc', tram:'#a5500e', ferry:'#008781'};
+const blue='#1762bb',red='#c62034',green='#007944';
+const metroLines=new Map([
+    ['10',blue],['11',blue],['13',red],['14',red],['17',green],['18',green],['19',green]
+]);
+function paintVehicle(el,{mode,line}){
+    const color=mode==='metro'?metroLines.get(String(line)):colors[mode];
+    el.style.background=color||'#132f30';
+    if(mode==='bus')el.style.color='#252000';
+}
+const initialZoom=window.innerWidth<680?14:15;
+const map = L.map('map',{zoomControl:false}).setView([59.3429,18.0491],initialZoom);
+L.control.zoom({position:'bottomright',zoomInTitle:t('Zooma in','Zoom in'),zoomOutTitle:t('Zooma ut','Zoom out')}).addTo(map);
+L.maplibreGL({
+    style:'https://tiles.openfreemap.org/styles/positron',
+    attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap · Trafiklab / SL'
+}).addTo(map);
+let origin = map.getCenter(), mode = 'all', snapshot, question='', recorder, pending=0;
+let replaying=false;
+const markers = new Map();
+let observed=[], observedAt=0;
+const pin = L.circleMarker(origin,{radius:8,weight:3,color:'white',fillColor:'#102f32',fillOpacity:1}).addTo(map);
+const clock = stamp => new Date(stamp*1000).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'});
+const age = stamp => Math.max(0,Math.round(Date.now()/1000-stamp));
+function node(tag,text,cls) {
+    const n=document.createElement(tag);
+    n.textContent=text;
+    if(cls) n.className=cls;
+    return n;
+}
+function expand(open){
+    $('panel').classList.toggle('collapsed',!open);
+    $('toggle').setAttribute('aria-expanded',String(open));
+}
+function revealOrigin(){
+    if(!$('toggle').offsetWidth || $('panel').classList.contains('collapsed'))return;
+    const panel=$('panel').getBoundingClientRect();
+    const side=innerWidth-panel.right>250;
+    map.panInside(origin,{
+        paddingTopLeft:[side?panel.right+35:30,90],
+        paddingBottomRight:[30,side?35:innerHeight-panel.top+40]
+    });
+}
+$('toggle').onclick=()=>expand($('panel').classList.contains('collapsed'));
+function focusStop(r){
+    if($('toggle').offsetWidth)expand(false);
+    map.setView([r.lat,r.lon],16);
+}
+function locationAt(point,label) {
+    if(replaying)return;
+    origin=point;
+    observed=[];
+    pin.setLatLng(point);
+    nearby();
+    $('place').textContent=label+t(' · Ändra på kartan',' · Tap map to change');
+    map.setView(point,Math.max(map.getZoom(),initialZoom));
+    revealOrigin();
+    if(question) ask(question);
+}
+map.on('click',e=>locationAt(e.latlng,t('Vid vald plats','Near selected point')));
+$('locate').onclick=()=>{
+    expand(true);
+    if(!navigator.geolocation) return message(t('Din position är okänd. Välj en plats på kartan.','Choose a stop on the map. Location is unavailable.'));
+    message(t('Hämtar din position…','Finding your location…'));
+    navigator.geolocation.getCurrentPosition(p=>{
+        message('');
+        locationAt(L.latLng(p.coords.latitude,p.coords.longitude),t('Nära dig','Near you'));
+    },()=>message(t('Kunde inte hitta din position. Välj startpunkt på kartan.','Location unavailable. Tap the map to choose a starting point.')),{timeout:8000});
+};
+for(const m of ['all',...Object.keys(colors)]) {
+    const button=node('button',modes[m],m===mode?'active':'');
+    if(colors[m]) {
+        const dot=node('i','');
+        dot.style.background=m==='metro'?`linear-gradient(90deg,${blue} 33%,${red} 33% 67%,${green} 67%)`:colors[m];
+        button.prepend(dot);
+    }
+    button.onclick=()=>{
+        mode=m;
+        document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b===button));
+        draw();
+    };
+    $('modes').append(button);
+}
+let selectedDelay=null;
+for(const band of delayBands){
+    const button=node('button',band.label);
+    button.style.setProperty('--band',band.color);
+    button.title=t('Försening ','Delay ')+band.label+' min';
+    button.setAttribute('aria-label',button.title);
+    button.setAttribute('aria-pressed','false');
+    button.onclick=()=>{
+        selectedDelay=selectedDelay===band?null:band;
+        for(const other of $('delayKey').querySelectorAll('button')){
+            other.setAttribute('aria-pressed',String(other===button && selectedDelay===band));
+        }
+        draw();
+    };
+    $('delayKey').append(button);
+}
+const lineNumber=$('lineNumber');
+const showLine=$('showLine');
+lineNumber.oninput=()=>draw();
+$('clearLine').onclick=()=>{
+    lineNumber.value='';
+    draw();
+};
+lineNumber.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.key==='Escape')$('clearLine').click();
+    if(e.key==='Enter'){
+        lineNumber.blur();
+        if(!showLine.hidden)showLine.click();
+    }
+};
+function fitVehicles(vehicles){
+    if($('toggle').offsetWidth)expand(false);
+    const panel=$('panel').getBoundingClientRect();
+    const beside=innerWidth-panel.right>215;
+    const top=showLine.getBoundingClientRect().bottom-$('map').getBoundingClientRect().top;
+    map.fitBounds(vehicles.map(v=>[v.lat,v.lon]),{
+        paddingTopLeft:[beside?panel.right+25:25,top+22],
+        paddingBottomRight:[25,beside?50:innerHeight-panel.top+22],
+        maxZoom:15,animate:false
+    });
+}
+function draw(){
+    const keep=new Set();
+    const line=lineNumber.value.trim().toUpperCase();
+    const filtered=!!line || !!selectedDelay;
+    const ready=!replaying && snapshot && age(snapshot.timestamp)<60;
+    $('clearLine').hidden=!lineNumber.value;
+    showLine.hidden=!filtered || !ready;
+    if(ready) {
+        const occupied=new Set();
+        const matches=v=>(mode==='all' || mode===v.mode)
+            && (!line || String(v.line).trim().toUpperCase()===line)
+            && (!selectedDelay || delayBand(v.delay_seconds)===selectedDelay);
+        const stopped=snapshot.live || age(observedAt)>45?[]:observed.filter(matches);
+        const vehicles=[...stopped,...snapshot.vehicles.filter(matches)];
+        if(filtered){
+            showLine.disabled=!vehicles.length;
+            const label=vehicles.length?t('Visa på kartan','Show on map'):t('Inga fordon','No vehicles');
+            if(showLine.textContent!==label)showLine.textContent=label;
+            showLine.onclick=()=>fitVehicles(vehicles);
+        }
+        for(const v of vehicles){
+            if(!map.getBounds().contains([v.lat,v.lon])) continue;
+            const p=map.latLngToContainerPoint([v.lat,v.lon]);
+            const grid=Math.floor(p.x/32)+','+Math.floor(p.y/25);
+            if(!filtered && !v.at && map.getZoom()<16 && occupied.has(grid))continue;
+            if(!v.at && stopped.some(s=>s.line===v.line && s.destination===v.destination && map.distance([s.lat,s.lon],[v.lat,v.lon])<400))continue;
+            occupied.add(grid);
+            const id=[v.id,v.line,v.trip,v.seen,v.delay_seconds].join('-');
+            keep.add(id);
+            if(v.at && markers.has(id)){ markers.get(id).remove(); markers.delete(id); }
+            if(markers.has(id)) {
+                markers.get(id).setLatLng([v.lat,v.lon]);
+                continue;
+            }
+            const el=node('div',v.line,v.at?'marker observed':'marker');
+            setVehicleDelay(el,v.delay_seconds);
+            const w=Math.max(30,16+String(v.line).length*8);
+            paintVehicle(el,v);
+            Object.assign(el.style,{width:w+'px',height:'26px'});
+            const icon=L.divIcon({html:el,className:'vehicle',iconSize:[w,26]});
+            const position=v.at?map.containerPointToLatLng(map.latLngToContainerPoint([v.lat,v.lon]).add([36*stopped.indexOf(v),-16])):[v.lat,v.lon];
+            const title=vehicle(v)+' · '+(v.at?t('Vid ','At ')+v.at+' → ':'')+v.destination+delayLabel(v);
+            const marker=L.marker(position,{icon,title})
+                .on('click',()=>showTrip(v)).addTo(map);
+            marker.getElement().setAttribute('aria-label',title);
+            markers.set(id,marker);
+        }
+    }
+    markers.forEach((v,id)=>{ if(!keep.has(id)){v.remove();markers.delete(id);} });
+}
+map.on('moveend',draw);
+async function request(path,options){
+    const url=new URL('api/'+path,location.href);
+    url.searchParams.set('ui',ui);
+    let res;
+    try{
+        res=await fetch(url,{signal:AbortSignal.timeout(path.startsWith('voice')?120000:30000),...options});
+    }catch{
+        throw new Error(t('Kunde inte nå tjänsten. Försök igen.','Could not reach the service. Try again.'));
+    }
+    if(!res.ok){
+        const body=await res.json().catch(()=>({}));
+        throw new Error(typeof body.detail==='string'?body.detail:t('Tjänsten är inte tillgänglig. Försök igen.','Service unavailable. Try again.'));
+    }
+    return res.json().catch(()=>{throw new Error(t('Kunde inte läsa svaret. Försök igen.','Could not read the response. Try again.'));});
+}
+async function nearby(){
+    if(replaying || document.hidden || !snapshot || snapshot.live)return;
+    const point=origin;
+    try{
+        const data=await request('near',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({lat:point.lat,lon:point.lng})});
+        if(point!==origin)return;
+        observed=data;
+        observedAt=data[0]?.seen||Date.now()/1000;
+    } catch { observed=[]; }
+    draw();
+}
+const refreshPeriod=5000;
+let refreshing=false,refreshTimeout,fillAnimation;
+function pauseRefresh(){
+    clearTimeout(refreshTimeout);
+    fillAnimation?.cancel();
+}
+function countdown(deadline,failed){
+    if(replaying || document.hidden)return;
+    const timer=$('refreshTimer');
+    const label=failed?t('Nytt försök om ','Retry in '):t('Nästa om ','Next in ');
+    $('refreshLabel').textContent=label;
+    const duration=deadline-performance.now();
+    if(duration<=0)return refresh();
+    const easing=matchMedia('(prefers-reduced-motion: reduce)').matches?'steps(5)':'linear';
+    fillAnimation=$('refreshFill').animate(
+        [{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration,easing}
+    );
+    function update(){
+        const remaining=deadline-performance.now();
+        if(remaining<=0)return refresh();
+        const seconds=Math.ceil(remaining/1000);
+        const value=seconds+' s';
+        $('refreshTime').textContent=value;
+        timer.setAttribute('aria-valuenow',Math.floor(100*(1-remaining/duration)));
+        timer.setAttribute('aria-valuetext',label+value);
+        timer.title=label+value;
+        if(!failed && snapshot.live)$('status').textContent='GPS · '+ago(snapshot.positions);
+        refreshTimeout=setTimeout(update,remaining-(seconds-1)*1000);
+    }
+    update();
+}
+async function refresh(){
+    pauseRefresh();
+    if(replaying || document.hidden || refreshing)return;
+    refreshing=true;
+    const start=performance.now();
+    const timer=$('refreshTimer');
+    timer.removeAttribute('aria-valuenow');
+    timer.title=t('Uppdaterar positioner…','Refreshing positions…');
+    timer.setAttribute('aria-valuetext',timer.title);
+    $('refreshLabel').textContent=t('Uppdaterar','Refreshing');
+    $('refreshTime').textContent='…';
+    let failed=false;
+    try{
+        snapshot=await request('map');
+        if(!observedAt && !snapshot.live)nearby();
+        $('status').classList.toggle('live',snapshot.live);
+        $('status').textContent=snapshot.live?'GPS · '+ago(snapshot.positions):t('Beräknade positioner','Estimated positions');
+        const delays=snapshot.updates && age(snapshot.updates)<420?t('Uppdaterad för ','Updates ')+ago(snapshot.updates):t('Avgångstider hämtas från SL vid sökning','SL departures on request');
+        $('source').textContent=(snapshot.live?'GPS':t('Beräknade positioner · Grön ring visar fordon vid hållplats','Estimates · Green ring = reported at stop'))+' · '+delays+' · '+snapshot.timetable;
+    } catch(e) {
+        failed=true;
+        $('status').classList.remove('live');
+        $('status').textContent=e.message;
+    } finally {
+        refreshing=false;
+        const now=performance.now();
+        const next=failed || now>=start+refreshPeriod?now+refreshPeriod:start+refreshPeriod;
+        countdown(next,failed);
+    }
+    draw();
+}
+function message(text){$('message').textContent=text;}
+function clear(){
+    expand(true);
+    $('query').blur();
+    $('results').replaceChildren();
+    $('examples').style.display='none';
+    return ++pending;
+}
+function row(item,title,subtitle,select){
+    const btn=node('button','','result');
+    const badge=node('span',item.line,'route');
+    paintVehicle(badge,item);
+    const name=node('span',title);
+    name.append(node('span',subtitle,'foot'));
+    const times=node('span',clock(item.expected||item.dep),'times');
+    const delay=item.expected-item.dep;
+    const label=item.expected==null?t('Enligt tidtabell','Scheduled'):delay===0?t('I tid','On time'):clock(item.dep)+' · '+(delay>0?'+':'−')+(Math.abs(delay)<60?Math.abs(delay)+' s':Math.round(Math.abs(delay)/60)+' min');
+    times.append(node('span',label,'foot'+(delay>0?' late':'')));
+    btn.append(badge,name,times);
+    btn.onclick=select;
+    $('results').append(btn);
+}
+async function showTrip(v){
+    if(v.at){
+        await ask(v.line+t(' från ',' from ')+v.at);
+        message(v.line+t(' vid ',' reported at ')+v.at+' → '+v.destination+delayLabel(v));
+        return;
+    }
+    const id=clear();
+    question='';
+    message(vehicle(v)+' → '+v.destination+delayLabel(v)+' · '+(v.seen?'GPS '+ago(v.seen):t('Beräknad position','Estimated')));
+    try{
+        const rows=await request('trip?'+new URLSearchParams({trip:v.trip,date:v.date,regional:!!v.regional}));
+        if(id!==pending)return;
+        if(!rows.length)message(t('Inga fler hållplatser på den här turen.','No more stops for this trip.'));
+        rows.forEach(r=>row(r,r.stop_name,r.pickup?t('Kommande hållplats','Upcoming stop'):t('Endast avstigning','Drop-off only'),()=>focusStop(r)));
+    }catch(e){if(id===pending)message(e.message);}
+}
+async function ask(text,direction=''){
+    if(recorder?.state==='recording')return;
+    const id=clear();
+    question=text;
+    $('query').value=text;
+    $('query').setCustomValidity('');
+    message(t('Söker avgångar…','Checking departures…'));
+    try{
+        const res=await request('ask',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({text,lat:origin.lat,lon:origin.lng,direction})});
+        if(id!==pending)return;
+        message(res.message);
+        for(const r of res.rows){
+            const walk=r.walk?t(' · Ca ',' · ~')+Math.ceil(r.walk/60)+t(' min till fots',' min walk'):'';
+            const platform=r.platform?' · '+r.platform:'';
+            row(r,r.destination,r.stop_name+platform+walk,()=>res.choose?ask(text,r.destination):focusStop(r));
+        }
+        revealOrigin();
+    }catch(e){if(id===pending)message(e.message);}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();ask($('query').value);};
+document.querySelectorAll('#examples button').forEach(b=>b.onclick=()=>ask(b.textContent));
+$('mic').onclick=async()=>{
+    if(recorder?.state==='recording'){recorder.stop();return;}
+    if(!window.isSecureContext || !navigator.mediaDevices){
+        return message(t('Mikrofonen kräver en säker HTTPS-anslutning. Öppna appen i webbläsaren.','Microphone access requires a trusted HTTPS connection. Open the app in your browser.'));
+    }
+    let stream,context,timer,frame;
+    const mic=$('mic');
+    const release=()=>{
+        clearTimeout(timer);
+        cancelAnimationFrame(frame);
+        stream?.getTracks().forEach(t=>t.stop());
+        context?.close();
+        $('level').hidden=true;
+        mic.classList.remove('recording');
+        mic.setAttribute('aria-label',t('Spela in en fråga','Record question'));
+        $('toggle').disabled=false;
+    };
+    mic.disabled=true;
+    message(t('Väntar på åtkomst till mikrofonen…','Waiting for microphone access…'));
+    try{
+        context=new AudioContext();
+        await context.resume();
+        stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,autoGainControl:true}});
+        const analyser=context.createAnalyser();
+        context.createMediaStreamSource(stream).connect(analyser);
+        const samples=new Float32Array(analyser.fftSize);
+        const pause=new SpeechPause();
+        const measure=now=>{
+            analyser.getFloatTimeDomainData(samples);
+            let peak=0,power=0;
+            for(const s of samples){
+                peak=Math.max(peak,Math.abs(s));
+                power+=s*s;
+            }
+            $('level').value=Math.min(1,Math.sqrt(peak)*2);
+            if(pause.finished(Math.sqrt(power/samples.length),now)){
+                if(recorder.state==='recording')recorder.stop();
+                return;
+            }
+            frame=requestAnimationFrame(measure);
+        };
+        const chunks=[];
+        recorder=new MediaRecorder(stream);
+        recorder.ondataavailable=e=>chunks.push(e.data);
+        recorder.onstop=async()=>{
+            release();
+            mic.disabled=true;
+            message(t('Tolkar din fråga med Whisper…','Transcribing with Whisper…'));
+            try{
+                const decoder=new OfflineAudioContext(1,1,16000);
+                const clip=await decoder.decodeAudioData(await new Blob(chunks).arrayBuffer());
+                const pcm=new Int16Array(clip.length);
+                for(let c=0;c<clip.numberOfChannels;c++){
+                    const channel=clip.getChannelData(c);
+                    for(let i=0;i<clip.length;i++) pcm[i]+=Math.max(-1,Math.min(channel[i],1))*32767/clip.numberOfChannels;
+                }
+                const lang=$('lang').value;
+                const {text}=await request('voice?language='+lang,{method:'POST',headers:{'Content-Type':'audio/pcm'},body:pcm});
+                if(id===pending)await ask(text);
+            }catch(e){if(id===pending)message(e.name==='EncodingError'?t('Kunde inte läsa inspelningen. Försök igen.','Could not read the recording. Please try again.'):e.message);}
+            finally{mic.disabled=false;}
+        };
+        const id=clear();
+        question='';
+        recorder.start();
+        timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},15000);
+        mic.disabled=false;
+        mic.classList.add('recording');
+        mic.setAttribute('aria-label',t('Stoppa inspelningen','Stop recording'));
+        $('toggle').disabled=true;
+        $('level').hidden=false;
+        frame=requestAnimationFrame(measure);
+        message(t('Lyssnar… Pausa eller tryck på mikrofonen för att avsluta.','Listening… Pause to finish or tap the microphone.'));
+    }catch(e){
+        release();
+        mic.disabled=false;
+        message(e.name==='NotAllowedError'?t('Tillåt mikrofonen i webbplatsens inställningar och försök igen.','Allow the microphone in site settings, then try again.'):t('Kontrollera mikrofonen eller skriv din fråga.','Microphone unavailable. Check your input device or type your question.'));
+    }
+};
+function tick(){$('clock').textContent=clock(Date.now()/1000);}
+tick();
+refresh();
+setInterval(tick,10000);
+setInterval(nearby,45000);
+document.addEventListener('visibilitychange',refresh);
