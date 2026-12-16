@@ -249,15 +249,24 @@ def stations(frame, now):
     centers = points.group_by("station").agg(
         pl.col("lat").mean(), pl.col("lon").mean(), pl.col("stop_name").first()
     )
+    delay = pl.col("delay_seconds")
     stats = (
         calls.select("stop_id", "delay_seconds")
         .join(points.select("stop_id", "station"), on="stop_id")
         .group_by("station")
         .agg(
             pl.len().alias("scheduled"),
-            pl.col("delay_seconds").count().alias("reported"),
-            pl.col("delay_seconds").median().alias("median"),
-            pl.col("delay_seconds").max().alias("maximum"),
+            delay.count().alias("reported"),
+            delay.median().alias("median"),
+            delay.max().alias("maximum"),
+            pl.concat_list(
+                (delay <= 0).sum(),
+                delay.is_between(1, 59).sum(),
+                delay.is_between(60, 239).sum(),
+                delay.is_between(240, 359).sum(),
+                delay.is_between(360, 599).sum(),
+                (delay >= 600).sum(),
+            ).alias("delay_counts"),
         )
     )
     return (

@@ -33,7 +33,43 @@ function matchingStation(rows,stop){
     return best;
 }
 
-if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt,matchingStation};
+function delayShares(counts,locale){
+    const total=counts.reduce((sum,n)=>sum+n,0);
+    if(!total)return [];
+    const format=new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1});
+    return counts.map(count=>{
+        const share=count/total;
+        const label=share>0 && share<0.001?'<'+format.format(0.001):format.format(share);
+        return {count,share,label};
+    });
+}
+
+function delayChart(counts){
+    const labels=[t('I tid','On time'),'<1 min','1–3 min','4–5 min','6–9 min','10+ min'];
+    const colors=['#00876b','#e6ad23','#fa851c','#ed581b','#d62f36','#931438'];
+    const table=node('table','','delay-chart');
+    table.setAttribute('aria-label',t('Fördelning av rapporterade avgångar','Distribution of reported departures'));
+    const head=table.createTHead().insertRow();
+    const title=node('th',t('Försening','Delay'));
+    title.colSpan=2;
+    head.append(title,node('th',t('Antal','Count')),node('th',t('Andel','Share')));
+    const body=table.createTBody();
+    delayShares(counts,ui).forEach(({count,share,label},i)=>{
+        const row=body.insertRow();
+        const name=node('th',labels[i]);
+        name.scope='row';
+        const track=node('td','','delay-track');
+        track.setAttribute('aria-hidden','true');
+        const fill=node('i','');
+        fill.style.width=share*100+'%';
+        fill.style.backgroundColor=colors[i];
+        track.append(fill);
+        row.append(name,track,node('td',count),node('td',label));
+    });
+    return table;
+}
+
+if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt,matchingStation,delayShares};
 else setupReplay();
 
 function setupReplay(){
@@ -344,6 +380,9 @@ function setupReplay(){
                 stats.append(column);
             }
             card.append(stats,node('small',r.reported+'/'+r.scheduled+t(' avgångar rapporterade',' departures reported')));
+            if(r.reported && r.delay_counts){
+                card.append(delayChart(r.delay_counts),node('small',t('Tidiga avgångar räknas som i tid.','Early departures count as on time.')));
+            }
             focus(r,card);
         }
         function renderList(center=true){

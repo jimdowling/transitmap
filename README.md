@@ -27,6 +27,7 @@ On the live map, zoom in until the stop dots appear. Right-click a stop, boardin
 - **Enskild tur** lists journeys by route and scheduled departure. The fraction shows how many stops have reported times. Press **Spela** to play at 60× speed, drag the time slider or tap a stop. The marker interpolates straight lines between stops using reported times where available and scheduled times for gaps. The list shows both times and labels missing reports.
 - **Dygnsöversikt** starts with **Alla linjer**. Choose a line to narrow the results. **Medianförsening** and **Maxförsening** select the value used for the map and ranking. Search for a station or tap a marker to see both measures. Blue means early, green means under a minute late, orange means one to under five minutes late, red means at least five minutes late and gray means no reports.
 - Delay is reported departure minus scheduled departure in seconds. A negative value means early. The count compares reports with departures due so far, excluding drop-off-only stops. Missing reports never count as zero. Nearby platforms with the same name are grouped. Distant namesakes keep separate stop IDs.
+- The station chart shows counts and percentages of reported departures for the selected date and route. Early and punctual departures count as on time. Late departures are grouped by completed minutes, from under a minute to 1–3, 4–5, 6–9 and 10 or more. Stops without reports show coverage only.
 
 ## Build and test
 

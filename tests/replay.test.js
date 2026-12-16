@@ -1,7 +1,15 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {delayText,delayBand,setVehicleDelay}=require('../app/static/delays.js');
-const {delayColor,timeline,progressAt,matchingStation}=require('../app/static/replay.js');
+const {delayColor,timeline,progressAt,matchingStation,delayShares}=require('../app/static/replay.js');
+
+test('delay shares use reported departures, including small shares and empty groups',()=>{
+    assert.deepEqual(delayShares([0,0,0,0,0,0],'sv'),[]);
+    const groups=delayShares([3,1,1,1,0,2],'sv');
+    assert.deepEqual(groups.map(b=>b.share),[0.375,0.125,0.125,0.125,0,0.25]);
+    assert.equal(groups[0].label.replace(/\s/g,''),'37,5%');
+    assert.equal(delayShares([1999,1,0,0,0,0],'en')[1].label,'<0.1%');
+});
 
 test('stop history uses the nearest matching station even when live and archive IDs differ',()=>{
     const stop={stop_name:'Odenplan',lat:59.34,lon:18.05,stop_id:'live'};

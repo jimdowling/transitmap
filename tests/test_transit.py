@@ -543,8 +543,10 @@ def test_replay_summary_and_trip(timetable):
     assert len(all_stops) == 1
     assert all_stops[0]["scheduled"] == 4 and all_stops[0]["reported"] == 3
     assert all_stops[0]["maximum"] == 250 and all_stops[0]["median"] == 121
+    assert all_stops[0]["delay_counts"] == [1, 0, 1, 1, 0, 0]
     bus = replay(frame, "stations", "4", "bus", "", now + 1000)["rows"][0]
     assert bus["median"] == 55.5 and bus["maximum"] == 121
+    assert bus["delay_counts"] == [1, 0, 1, 0, 0, 0]
     missing = replay(scheduled_rows, "stations", "", "", "", now + 1000)["rows"][0]
     assert (
         missing["reported"] == 0
@@ -552,6 +554,23 @@ def test_replay_summary_and_trip(timetable):
         and missing["maximum"] is None
     )
     assert not replay(scheduled_rows, "stations", "", "", "", now)["rows"]
+    assert missing["delay_counts"] == [0] * 6
+
+
+def test_station_delay_boundaries():
+    delays = [-10, 0, 1, 59, 60, 119, 120, 239, 240, 359, 360, 599, 600, 601, None]
+    frame = pl.DataFrame({"delay_seconds": delays}).with_columns(
+        stop_id=pl.lit("a"),
+        stop_name=pl.lit("Odenplan"),
+        lat=59.34,
+        lon=18.05,
+        pickup=True,
+        dep=1000,
+        actual=1000 + pl.col("delay_seconds"),
+    )
+    station = replay(frame, "stations", "", "", "", 2000)["rows"][0]
+    assert station["delay_counts"] == [2, 2, 4, 2, 2, 2]
+    assert sum(station["delay_counts"]) == station["reported"] == len(delays) - 1
 
 
 def test_gps_stops_after_last_map_view(monkeypatch):

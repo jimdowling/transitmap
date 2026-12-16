@@ -239,11 +239,20 @@ nav i{width:9px;height:9px;border-radius:50%}
 #menuStation{display:block;padding:6px 10px 9px;font-size:14px}
 #delayHistory{width:100%;min-height:42px;background:var(--ink);color:white}
 #delayHistory:hover{background:#006956}
-.station-summary{font:14px/1.4 system-ui;color:var(--ink)}
+.station-summary{font:14px/1.4 system-ui;color:var(--ink);max-height:max(128px,calc(100dvh - 220px));overflow:auto;overscroll-behavior:contain}
 .station-summary strong{display:block;font-size:17px}
 .station-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
 .station-stats div{padding:8px;background:#edf5f2;border-radius:9px}
 .station-stats b{display:block;font-size:clamp(14px,4vw,18px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.delay-chart{border-spacing:0 6px;width:100%;margin:4px 0;font:13px/1.35 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
+.delay-chart :is(th,td){text-align:right;padding:0 0 0 10px}
+.delay-chart th:first-child{text-align:left;padding:0;font-weight:550}
+.delay-chart thead th{color:#58706f;font-size:12px}
+.delay-chart td:last-child{font-weight:700}
+.delay-chart .delay-track{width:100%;vertical-align:middle}
+.delay-track i,.delay-track:before{display:block;height:9px;border-radius:6px}
+.delay-track:before{content:"";background:#e8efed}
+.delay-track i{position:relative;margin-top:-9px}
 #archive [hidden]{display:none}
 @media(max-width:960px),(max-height:520px){
  .replaying #language{margin-left:auto}
