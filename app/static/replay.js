@@ -129,6 +129,7 @@ function setupReplay(){
         selected=null;
         stations=[];
         $('filterStops').oninput=null;
+        $('totalMetric').onchange=null;
         $('play').disabled=seek.disabled=true;
         $('playTime').textContent='';
         seek.value=0;
@@ -270,24 +271,70 @@ function setupReplay(){
         }
     }
     function showTotals(rows){
+        if(!rows.length){
+            coverage.textContent=t('Väntar på första dygnskörningen.','Waiting for the first daily update.');
+            return;
+        }
+        coverage.textContent=t('Trino · Uppdateras dagligen. Endast rapporterade förseningar räknas.','Trino · Updated daily. Only reported delays are counted.');
         const metric=$('totalMetric');
-        const number=n=>n.toLocaleString(ui==='sv'?'sv-SE':'en-GB',{maximumFractionDigits:1});
+        const locale=ui==='sv'?'sv-SE':'en-GB';
+        const number=new Intl.NumberFormat(locale,{maximumFractionDigits:1});
+        const compact=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
+        let selected=rows.length-1;
         function render(){
-            list.replaceChildren();
-            coverage.textContent=rows.length?t('Trino · Uppdateras dagligen. Endast rapporterade förseningar räknas.','Trino · Updated daily. Only reported delays are counted.'):t('Väntar på första dygnskörningen.','Waiting for the first daily update.');
             const minutes=metric.value==='seconds';
-            const max=rows.reduce((n,r)=>Math.max(n,r[metric.value]||0),1);
-            for(const r of rows.slice().reverse()){
-                const bar=node('div','','day-total');
-                const value=minutes?number(r.seconds/60)+' min':number(r.delayed);
-                const track=node('div','','total-track');
-                const fill=node('i','');
-                fill.style.width=100*r[metric.value]/max+'%';
-                track.append(fill);
-                const info=number(r.reported)+t(' rapporterade avgångar',' reported departures');
-                bar.append(node('time',r.day),node('strong',r.reported?value:'–'),track,node('small',info));
-                list.append(bar);
+            const values=rows.map(r=>minutes?r.seconds/60:r.delayed);
+            const max=values.reduce((n,value)=>Math.max(n,value),1);
+            const unit=Math.max(1,10**Math.floor(Math.log10(max/4)));
+            const step=Math.ceil(max/4/unit)*unit;
+            const top=Math.ceil(max/step)*step;
+            const chart=node('div','','trend');
+            const scale=node('div','','trend-scale');
+            const plot=node('div','','trend-plot');
+            const detail=node('div','','trend-detail');
+            detail.setAttribute('aria-live','polite');
+            plot.setAttribute('role','group');
+            plot.setAttribute('aria-label',metric.selectedOptions[0].textContent);
+            for(let tick=0;tick<=top;tick+=step){
+                const label=node('span',compact.format(tick));
+                label.style.bottom=100*tick/top+'%';
+                scale.append(label);
             }
+            const bars=rows.map((r,i)=>{
+                const value=r.reported?number.format(values[i])+(minutes?' min':''):'–';
+                const info=number.format(r.reported)+t(' rapporterade avgångar',' reported departures');
+                const bar=node('button','','day-total');
+                bar.title=[r.day,value,info].join(' · ');
+                bar.setAttribute('aria-label',bar.title);
+                bar.setAttribute('aria-pressed','false');
+                bar.tabIndex=-1;
+                const fill=node('i','');
+                if(!r.reported)fill.className='unreported';
+                fill.style.height=100*values[i]/top+'%';
+                fill.append(node('b',value));
+                const [,month,date]=r.day.split('-');
+                bar.append(fill,node('time',Number(date)+'/'+Number(month)));
+                bar.onclick=bar.onfocus=()=>{
+                    bars[selected].tabIndex=-1;
+                    bars[selected].setAttribute('aria-pressed','false');
+                    selected=i;
+                    bar.tabIndex=0;
+                    bar.setAttribute('aria-pressed','true');
+                    detail.replaceChildren(node('time',r.day),node('strong',value),node('small',info));
+                };
+                bar.onkeydown=e=>{
+                    const next={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:rows.length-1}[e.key];
+                    if(next==null)return;
+                    e.preventDefault();
+                    bars[next]?.focus();
+                };
+                return bar;
+            });
+            plot.append(...bars);
+            chart.append(scale,plot);
+            list.replaceChildren(chart,detail);
+            bars[selected].onclick();
+            plot.scrollLeft=bars[selected].offsetLeft-plot.clientWidth/2+bars[selected].offsetWidth/2;
         }
         metric.onchange=render;
         render();

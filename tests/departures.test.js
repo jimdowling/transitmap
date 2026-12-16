@@ -174,14 +174,60 @@ test('history switches from dated journeys to rolling stops and daily Trino tota
     assert.ok($('routeFilters').hidden);
     const bars=$('historyRows').querySelectorAll('.day-total');
     assert.equal(bars.length,2);
-    assert.equal(bars[0].querySelector('strong').textContent,'3 min');
-    assert.equal(bars[0].querySelector('i').style.width,'50%');
-    $('totalMetric').value='delayed';
-    $('totalMetric').dispatchEvent(new w.Event('change'));
+    assert.equal($('totalMetric').value,'delayed');
+    assert.equal(bars[0].querySelector('time').textContent,'15/12');
+    assert.equal(bars[0].querySelector('i').style.height,'100%');
+    assert.equal(Math.round(parseFloat(bars[1].querySelector('i').style.height)),67);
     assert.equal($('historyRows').querySelector('strong').textContent,'4');
+    bars[0].click();
+    assert.equal($('historyRows').querySelector('strong').textContent,'6');
+    $('totalMetric').value='seconds';
+    $('totalMetric').dispatchEvent(new w.Event('change'));
+    assert.equal($('historyRows').querySelector('strong').textContent,'6 min');
+    const minutes=$('historyRows').querySelectorAll('.day-total');
+    assert.equal(minutes[1].querySelector('i').style.height,'50%');
+    minutes[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight'}));
+    assert.equal($('historyRows').querySelector('strong').textContent,'3 min');
+    assert.match($('historyRows').querySelector('small').textContent,/110 rapporterade/);
     $('byTrip').click();
     assert.ok(!$('serviceDay').hidden && !$('routeFilters').hidden);
     assert.ok($('totalControls').hidden);
+});
+
+test('daily chart handles empty, zero, unreported and long histories',async t=>{
+    const rows=[];
+    const {w,$}=page(t,'en',url=>url==='/api/history/totals'?{rows}:{rows:[],routes:[]},w=>{
+        w.cancelAnimationFrame=()=>{};
+        w.L.canvas=()=>({});
+    },read('replay.js'));
+    $('history').click();
+    $('byTotals').click();
+    await settle();
+    assert.match($('coverage').textContent,/Waiting for the first daily update/);
+    assert.equal($('historyRows').childElementCount,0);
+    rows.push({day:'2026-01-01',reported:10,seconds:0,delayed:0});
+    $('byTotals').click();
+    await settle();
+    assert.equal($('historyRows').querySelector('strong').textContent,'0');
+    assert.equal($('historyRows').querySelector('i').style.height,'0%');
+    for(let i=1;i<365;i++){
+        const day=new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10);
+        rows.push({day,reported:600000,seconds:0,delayed:522512});
+    }
+    rows.push({day:'2027-01-01',reported:0,seconds:null,delayed:0});
+    $('byTotals').click();
+    await settle();
+    const chart=$('historyRows');
+    const bars=chart.querySelectorAll('.day-total');
+    assert.equal(bars.length,366);
+    assert.equal(chart.querySelectorAll('.trend-scale span').length,4);
+    assert.equal(chart.querySelector('strong').textContent,'–');
+    assert.ok(bars[365].title.includes('0 reported departures'));
+    bars[365].dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft'}));
+    assert.equal(chart.querySelector('strong').textContent,'522,512');
+    assert.equal(chart.querySelector('.trend-detail time').textContent,'2026-12-31');
+    assert.equal(chart.querySelectorAll('[aria-pressed=true]').length,1);
+    assert.equal(chart.querySelectorAll('button[tabindex="0"]').length,1);
 });
 
 test('a manual origin survives delayed station data and another location fix',async t=>{

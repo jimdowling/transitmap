@@ -230,10 +230,27 @@ nav i{width:9px;height:9px;border-radius:50%}
 #byStop{flex:1.55}
 #routeFilters[hidden]{display:none}
 #totalControls{margin-top:12px}
-.day-total{display:grid;grid-template-columns:1fr auto;gap:6px;padding:12px 0;border-top:1px solid #dfe7e5;font-variant-numeric:tabular-nums}
-.total-track,.day-total small{grid-column:1/-1}
-.total-track{height:12px;border-radius:4px;background:#edf3f2;overflow:hidden}
-.total-track i{display:block;height:100%;background:#c64e20;border-radius:4px}
+.trend,.trend-detail{display:grid;gap:8px;font-variant-numeric:tabular-nums}
+.trend{--height:clamp(100px,17dvh,180px);grid-template-columns:auto minmax(0,1fr);overflow:hidden;font-size:11px;color:#496363}
+.trend-scale{height:var(--height);margin-top:22px;text-align:right}
+.trend-scale span{display:block;position:relative;height:0;line-height:0;white-space:nowrap}
+.trend-scale span:after{content:"";position:absolute;left:calc(100% + 8px);top:0;width:410px;border-top:1px dashed #dfe7e5}
+.trend-scale span:first-child:after{border-top:1px solid #92aba7}
+.trend-plot{position:relative;display:flex;overflow-x:auto;padding:22px 14px 24px;scrollbar-width:thin}
+#historyRows .day-total{flex:1 0 12px;min-width:12px;container-type:inline-size;position:relative;justify-content:center;align-items:end;height:var(--height);border:0;padding:0;background:none;outline-offset:-2px}
+.day-total i{position:relative;width:min(76%,64px);min-height:2px;background:#e58451;border-radius:4px 4px 0 0;font-style:normal}
+.day-total:is(:hover,[aria-pressed=true]) i{background:#bd431b}
+.day-total i.unreported{background:#95a5ac}
+.day-total :is(time,b){position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px}
+.day-total b{bottom:calc(100% + 3px);color:var(--ink)}
+.day-total time{top:calc(100% + 5px);font-weight:400}
+.day-total[aria-pressed=true] time{color:#a03915;font-weight:700}
+@container (width < 92px){.day-total b{display:none}}
+@container (width < 40px){.day-total:nth-last-child(even) time{display:none}}
+@container (width < 20px){.day-total:not(:nth-last-child(4n+1)) time{display:none}}
+.trend-detail{grid-template-columns:1fr auto;gap:2px 6px;border-radius:10px;padding:8px 12px;background:#f1f6f5}
+.trend-detail strong{color:#a03915}
+.trend-detail small{grid-column:1/-1;color:#496363}
 .switch [aria-pressed=true],#play{background:var(--ink);color:white}
 .filters{margin:10px 0}
 .filters>*{flex:1;min-width:0}
