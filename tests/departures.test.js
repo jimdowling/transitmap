@@ -14,6 +14,7 @@ function page(t,lang,handle,configure=()=>{},extra=''){
     w.eval(read('vendor/leaflet.js'));
     w.L.maplibreGL=()=>({addTo(){}});
     w.fetch=async(url,options)=>{
+        if(url.pathname==='/api/imagery')return {ok:true,json:async()=>({detail:true})};
         const data=await handle(url.pathname,options.body?JSON.parse(options.body):null,url.searchParams);
         return {ok:true,json:async()=>data};
     };
@@ -33,6 +34,72 @@ const stations={
     names:['Carlslund','Odenplan','Slussen','Stockholm City'],
     rail:[['Slussen',59.32,18.07],['Odenplan',59.341,18.05],['Stockholm City',59.33,18.06]]
 };
+
+for(const lang of ['sv','en']){
+    test(lang+' language menu uses the page language switch and keeps automatic speech local',async t=>{
+        const other=lang==='sv'?'en':'sv';
+        const {w,$}=page(t,lang,()=>[]);
+        await settle();
+        let next=null;
+        $('language').onclick=event=>{
+            event.preventDefault();
+            next=new URL(event.currentTarget.href).searchParams.get('lang');
+        };
+        assert.equal($('lang').value,lang);
+        for(const value of ['auto',lang,other]){
+            $('lang').value=value;
+            $('lang').dispatchEvent(new w.Event('change'));
+            assert.equal(next,value===other?other:null);
+        }
+        const requests=[];
+        const translated=page(t,next,(url,body,params)=>{
+            requests.push(params.get('ui'));
+            return {rows:[],intent:{},message:'OK'};
+        });
+        const field=translated.$;
+        assert.equal(translated.w.document.documentElement.lang,other);
+        assert.equal(field('lang').value,other);
+        assert.equal(field('history').textContent,other==='en'?'Replay':'Historik');
+        assert.equal(field('query').labels[0].textContent,other==='en'?'To':'Till');
+        assert.equal(field('byTotals').textContent,other==='en'?'Trends':'Över tid');
+        assert.match(field('modes').textContent,other==='en'?/Metro/:/Tunnelbana/);
+        field('query').value='Slussen';
+        translated.w.document.querySelector('form').requestSubmit();
+        await settle();
+        assert.ok(requests.length>0 && requests.every(language=>language===other));
+    });
+}
+
+test('aerial view opens by default and switches to Liberty and back',async t=>{
+    let style;
+    const {w,$}=page(t,'sv',()=>[],w=>{
+        w.L.maplibreGL=options=>({addTo(){style=options.style;}});
+    });
+    await settle();
+    const button=$('switchMap');
+    assert.equal(style,'https://tiles.openfreemap.org/styles/liberty');
+    assert.equal(button.getAttribute('aria-pressed'),'true');
+    assert.equal(button.textContent.trim(),'Karta');
+    button.click();
+    assert.equal(button.getAttribute('aria-pressed'),'false');
+    assert.equal(button.textContent.trim(),'Flygbild');
+    button.click();
+    await settle();
+    assert.equal(button.getAttribute('aria-pressed'),'true');
+    w.mapForTest.setZoom(12);
+    assert.equal(button.getAttribute('aria-pressed'),'false');
+});
+
+test('imagery service failure leaves the street map usable',async t=>{
+    const { $ }=page(t,'en',()=>[],w=>{
+        w.fetch=async()=>{throw new Error('unavailable');};
+    });
+    await settle();
+    assert.equal($('switchMap').getAttribute('aria-pressed'),'false');
+    assert.equal($('switchMap').disabled,false);
+    assert.equal($('switchMap').textContent.trim(),'Aerial');
+    assert.equal($('mapNote').textContent,'Could not load aerial imagery.');
+});
 
 test('location selects the nearest rail stop for suggestions and destination searches',async t=>{
     const calls=[];

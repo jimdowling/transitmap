@@ -9,6 +9,10 @@ const modes = {
 const vehicle = v => (modes[v.mode] || t('Linje','Line'))+' '+v.line;
 const delayLabel = v => v.delay_seconds>0?' · '+delayText(v.delay_seconds):'';
 const ago = stamp => age(stamp)+t(' s sedan','s ago');
+const languageLink=$('language');
+const otherLanguage=new URL(location.href);
+otherLanguage.searchParams.set('lang',ui==='sv'?'en':'sv');
+languageLink.href=otherLanguage.href;
 if(ui==='en'){
     document.documentElement.lang='en';
     document.querySelectorAll('[data-en]').forEach(el=>el.textContent=el.dataset.en);
@@ -16,13 +20,15 @@ if(ui==='en'){
         const source='data-en-'+key;
         document.querySelectorAll('['+source+']').forEach(el=>el.setAttribute(attr,el.getAttribute(source)));
     }
-    const link=$('language');
-    link.href='?lang=sv';
-    link.lang='sv';
-    link.textContent='SV';
-    link.setAttribute('aria-label','Byt till svenska');
+    languageLink.lang='sv';
+    languageLink.textContent='SV';
+    languageLink.setAttribute('aria-label','Byt till svenska');
 }
 $('lang').value=ui;
+$('lang').onchange=()=>{
+    const language=$('lang').value;
+    if(language!=='auto' && language!==ui)languageLink.click();
+};
 $('query').oninvalid=e=>e.target.setCustomValidity(t('Skriv en fråga om en avgång.','Enter a departure question.'));
 $('query').oninput=()=>{
     $('query').setCustomValidity('');
@@ -42,7 +48,7 @@ const initialZoom=window.innerWidth<680?14:15;
 const map = L.map('map',{zoomControl:false}).setView([59.3429,18.0491],initialZoom);
 L.control.zoom({position:'bottomright',zoomInTitle:t('Zooma in','Zoom in'),zoomOutTitle:t('Zooma ut','Zoom out')}).addTo(map);
 L.maplibreGL({
-    style:'https://tiles.openfreemap.org/styles/positron',
+    style:'https://tiles.openfreemap.org/styles/liberty',
     attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap · Trafiklab / SL'
 }).addTo(map);
 setupBasemap();
@@ -95,8 +101,7 @@ function setupBasemap(){
         layer.addTo(map);
     }
     map.on('moveend',()=>{if(layer)coverage();});
-    button.onclick=async()=>{
-        if(layer)return streets();
+    async function aerial(){
         if(!coverage())return;
         button.disabled=true;
         button.setAttribute('aria-busy','true');
@@ -109,7 +114,9 @@ function setupBasemap(){
             button.disabled=false;
             button.removeAttribute('aria-busy');
         }
-    };
+    }
+    button.onclick=()=>layer?streets():aerial();
+    aerial();
 }
 let origin = map.getCenter(), mode = 'all', snapshot, question, recorder, pending=0;
 let replaying=false;
