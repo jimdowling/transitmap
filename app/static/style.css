@@ -17,6 +17,23 @@ header{height:68px;display:flex;align-items:center;gap:22px;padding:0 26px;backg
 #countdown{white-space:nowrap}
 #map{position:absolute;inset:68px 0 0;z-index:0;background:#deebe9}
 .leaflet-tile-pane{filter:saturate(.58) brightness(1.02)}
+#basemap{position:absolute;right:72px;bottom:32px;display:flex;align-items:center;gap:8px;z-index:1;pointer-events:none}
+#switchMap{--land:#79684d;--park:#345b32;--water:#245369;--road:#beaf89;pointer-events:auto;position:relative;width:66px;height:66px;padding:0;overflow:hidden;border:3px solid white;border-radius:15px;box-shadow:0 2px 9px #102f3255;color:white}
+#switchMap[aria-pressed=true]{--land:#edece8;--park:#9ecf99;--water:#79bdea;--road:white}
+#switchMap svg{width:100%;height:100%}
+#switchMap span{position:absolute;inset:auto 0 0;background:#102f32e8;font:bold 12px/21px system-ui}
+#switchMap:hover,#switchMap:focus-visible{outline:3px solid var(--mint)}
+#switchMap[aria-busy=true]{cursor:progress;opacity:.75}
+#mapNote:not(:empty){padding:8px 12px;background:white;border-radius:12px;box-shadow:var(--shadow);font-size:13px;max-width:min(235px,calc(100vw - 106px))}
+@media(max-width:960px),(max-height:520px){
+ #basemap{right:12px;top:calc(var(--top) + 136px);bottom:auto}
+ .replaying #basemap{top:calc(var(--top) + 12px)}
+ #switchMap{width:53px;height:53px;border-width:2px;border-radius:12px}
+ #switchMap span{font-size:11px;line-height:17px}
+}
+@media(max-height:520px) and (max-width:680px){
+ #basemap{top:calc(var(--top) + 76px)}
+}
 #panel,nav,#source,#mapTools{position:absolute}
 #panel,nav,#source,#delayKey,#lineFilter,#showLine{background:#fff;box-shadow:var(--shadow);border-radius:18px}
 #panel{left:20px;top:88px;padding:20px;width:min(380px,calc(100vw - 40px));max-height:calc(100dvh - 174px);overflow:auto}
@@ -32,6 +49,8 @@ form{padding:5px 5px 5px 12px;border:1px solid #cddbd6;background:#f7faf9;border
 form:focus-within{box-shadow:0 0 0 2px #1c8b7059}
 input{flex:1;outline:none}
 form button{padding:9px}
+#clearQuery{color:#496563;border-radius:50%}
+#clearQuery[hidden]{display:none}
 .send,.send:hover,nav button.active,nav button.active:hover{background:var(--ink);color:white}
 #mic{margin-right:3px}
 #mic.recording{background:#c0394e;color:white}
@@ -70,6 +89,22 @@ nav i{width:9px;height:9px;border-radius:50%}
 #delayKey button[aria-pressed=true]{background:var(--ink);color:white}
 #delayKey button:focus-visible{outline:2px solid #007c61;outline-offset:1px}
 .marker:hover{outline:2px solid #132f30}
+.origin-dot{background:#1762db;border:3px solid white;border-radius:50%;box-shadow:0 0 0 5px #1762db38,0 1px 5px #102f3266;pointer-events:none}
+.boarding-info{display:block;color:var(--ink);line-height:1.55}
+.stop-ref,.stop-letter{display:inline-grid;place-items:center;background:var(--ink);color:white;border-radius:50%;font-weight:800}
+.stop-ref{width:18px;height:18px;margin-right:5px;font-size:11px}
+.at-stop .stop-ref,.stop-pin.selected .stop-letter{background:var(--mint);color:var(--ink)}
+.at-stop .stop-ref{box-shadow:inset 0 0 0 1px #132f3060}
+.stop-pin{position:relative;width:36px;height:42px;text-align:center;filter:drop-shadow(0 2px 3px #102f3255)}
+.stop-pin::before{content:"";position:absolute;inset:1px 1px auto;height:34px;background:var(--ink);border:2px solid white;box-sizing:border-box;transform:rotate(45deg);border-radius:50% 50% 4px 50%}
+.stop-letter{position:relative;width:24px;height:24px;margin-top:6px;font:800 15px/1 system-ui}
+.stop-label{display:none;position:absolute;bottom:46px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(196px,48vw);border:2px solid white;border-radius:13px;background:var(--ink);color:white;padding:6px 12px;font:700 14px/1.2 system-ui}
+.stop-label b{color:var(--mint);font-size:11px;margin-bottom:2px}
+.stop-label:is(.before-pin,.after-pin){bottom:0;transform:none;max-width:min(190px,39vw)}
+.stop-label.before-pin{left:auto;right:calc(100% + 6px)}
+.stop-label.after-pin{left:calc(100% + 6px)}
+.stop-pin.selected .stop-label{display:grid}
+.stop-pin.selected::after{content:"";position:absolute;z-index:-1;left:50%;top:100%;transform:translate(-50%,-50%);width:38px;height:38px;background:#b9f26080;border:2px solid var(--ink);box-shadow:0 0 0 4px #ffffffd9;border-radius:50%}
 .leaflet-bar{border:0!important;box-shadow:var(--shadow)!important;overflow:hidden;border-radius:12px!important;margin:18px!important}
 #toggle{display:none}
 #level{width:100%;height:14px;margin-top:8px;accent-color:#008060}
@@ -196,6 +231,19 @@ nav i{width:9px;height:9px;border-radius:50%}
 .legend span:nth-child(4){--dot:#c53036}
 .legend span:last-child{--dot:#95a5ac}
 .replay-tip{font:13px/1.5 system-ui;color:var(--ink);white-space:pre-line}
+.live-stop{display:grid;place-items:center}
+.live-stop::before{content:"";width:7px;height:7px;border-radius:50%;background:white;border:2px solid #416965;box-shadow:0 0 0 1px white}
+.live-stop:hover::before,.live-stop:focus-visible::before{background:var(--mint);border-color:var(--ink)}
+.live-stop,.boarding,.result{-webkit-touch-callout:none;user-select:none}
+#stopMenu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #dfe7e5;border-radius:14px;box-shadow:var(--shadow);color:var(--ink);max-width:calc(100vw - 16px)}
+#menuStation{display:block;padding:6px 10px 9px;font-size:14px}
+#delayHistory{width:100%;min-height:42px;background:var(--ink);color:white}
+#delayHistory:hover{background:#006956}
+.station-summary{font:14px/1.4 system-ui;color:var(--ink)}
+.station-summary strong{display:block;font-size:17px}
+.station-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.station-stats div{padding:8px;background:#edf5f2;border-radius:9px}
+.station-stats b{display:block;font-size:clamp(14px,4vw,18px);font-variant-numeric:tabular-nums;white-space:nowrap}
 #archive [hidden]{display:none}
 @media(max-width:960px),(max-height:520px){
  .replaying #language{margin-left:auto}
@@ -223,6 +271,10 @@ nav i{width:9px;height:9px;border-radius:50%}
 @media(max-width:365px){
  .brand svg{display:none}
  #history{font-size:11px;padding:7px}
+}
+@media(min-height:521px) and (max-height:700px) and (max-width:660px){
+ body:not(.replaying):has(.boarding) #panel:not(.collapsed){max-height:calc(100dvh - 316px);overflow:auto}
+ .stop-label{padding:4px 8px;font-size:12px}
 }
 @media(max-height:650px){
  .replaying #panel{max-height:calc(100dvh - var(--top) - 115px);overflow:auto}

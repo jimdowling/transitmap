@@ -1,7 +1,16 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {delayText,delayBand,setVehicleDelay}=require('../app/static/delays.js');
-const {delayColor,timeline,progressAt}=require('../app/static/replay.js');
+const {delayColor,timeline,progressAt,matchingStation}=require('../app/static/replay.js');
+
+test('stop history uses the nearest matching station even when live and archive IDs differ',()=>{
+    const stop={stop_name:'Odenplan',lat:59.34,lon:18.05,stop_id:'live'};
+    const near={...stop,stop_name:'ODENPLAN',lat:59.3402,stop_id:'regional'};
+    const unrelated=[{...stop,stop_name:'Stockholm Odenplan'},{...stop,lat:59.42}];
+    assert.equal(matchingStation([...unrelated,{...stop,lat:59.342},near],stop),near);
+    assert.equal(matchingStation(unrelated,stop),null);
+    assert.equal(matchingStation([],stop),null);
+});
 
 test('distinguish missing, early, on-time and delayed departures',()=>{
     assert.equal(delayText(null),'–');

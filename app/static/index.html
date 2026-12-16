@@ -19,6 +19,19 @@
 </head>
 <body>
   <main id="map" aria-label="Kollektivtrafiken i Stockholm" data-en-label="Stockholm transit map"></main>
+  <div id="basemap">
+    <span id="mapNote" role="status"></span>
+    <button id="switchMap" aria-label="Flygbild" data-en-label="Aerial view" aria-pressed="false">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <path fill="var(--land)" d="M0 0h64v64H0z"/>
+        <path fill="var(--park)" d="M0 0h39L22 18l6 17L0 48zm64 30L50 42l-3 22h17z"/>
+        <path fill="var(--water)" d="M42 0h19Q33 22 42 39T26 64H4q32-20 24-31T42 0"/>
+        <path stroke="var(--road)" stroke-width="4" fill="none" d="M-3 30L44 14l23 5M3 0l16 48m23-36 6 22 18-4"/>
+        <path fill="white" stroke="#173837" stroke-width="2" d="M17 20l15-8 15 8-15 8zM17 26l15 8 15-8v5l-15 8-15-8z"/>
+      </svg>
+      <span data-en="Aerial">Flygbild</span>
+    </button>
+  </div>
   <header>
     <div class="brand">
       <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#b9f260"/><path d="M8 11H28M18 11V26" fill="none" stroke="#132f30" stroke-width="4"/><g stroke="#132f30" fill="#b9f260" stroke-width="2.5"><circle cx="9" cy="11" r="3"/><circle cx="27" cy="11" r="3"/><circle cx="18" cy="26" r="3"/></g></svg>
@@ -59,6 +72,7 @@
     <div id="departures">
     <form>
       <input id="query" aria-label="Fråga om en avgång" data-en-label="Ask about a departure" placeholder="Buss 4 mot Radiohuset" data-en-placeholder="Bus 4 towards Radiohuset" enterkeyhint="search" required maxlength="240" autocomplete="off">
+      <button type="button" id="clearQuery" aria-label="Rensa sökning" title="Rensa sökning" data-en-label="Clear search" data-en-title="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
       <button type="button" id="mic" aria-label="Spela in en fråga" data-en-label="Record question" title="Ställ en fråga på svenska eller engelska" data-en-title="Record a question in Swedish or English"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
       <button type="submit" class="send" title="Sök" aria-label="Sök" data-en-title="Search" data-en-label="Search"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
     </form>
@@ -114,5 +128,9 @@
     </section>
   </section>
   <div id="source"></div>
+  <div id="stopMenu" popover="manual" role="dialog" aria-labelledby="menuStation">
+    <strong id="menuStation"></strong>
+    <button id="delayHistory" data-en="Historical delays">Historiska förseningar</button>
+  </div>
 </body>
 </html>

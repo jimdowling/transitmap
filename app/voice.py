@@ -34,7 +34,7 @@ def transcribe(project, pcm, language):
             # Detect the language on the same encoder pass as transcription.
             language=language or "sv",
             multilingual=language is None,
-            hotwords="Stockholm SL Odenplan Radiohuset Gullmarsplan tunnelbana pendeltåg buss metro train bus",
+            hotwords="Stockholm SL Odenplan Radiohuset Gullmarsplan T-Centralen Kungsan Kungsträdgården T-bana tunnelbana pendeltåg buss båt färja metro train bus",
             beam_size=3,
             temperature=0.0,
             condition_on_previous_text=False,

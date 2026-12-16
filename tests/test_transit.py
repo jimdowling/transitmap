@@ -162,6 +162,84 @@ def test_station_prompt(gtfs, question, start, end):
     )
 
 
+@pytest.mark.parametrize(
+    "question,mode,answer,expected",
+    [
+        ("tbana till centralen", "metro", "Centralen", "T-Centralen"),
+        ("bussen till kungsan", "bus", "Kungsträdgården", "Kungsträdgården"),
+        ("Bussen till Kunsön", "bus", "Kungsträdgården", "Kungsträdgården"),
+        ("båt till stan", "ferry", "Nybroplan", "@city"),
+        ("Båttillstam", "ferry", "@city", "@city"),
+        ("tuben till Gamla stan", "metro", "@city", "Gamla stan"),
+    ],
+)
+def test_colloquial_queries(timetable, question, mode, answer, expected):
+    timetable.stop_names.extend(
+        ["Centralen", "T-Centralen", "Gamla stan", "Kungsträdgården", "Nybroplan"]
+    )
+    timetable.stop_list = "|".join(timetable.stop_names)
+    calls = []
+
+    def complete(**kwargs):
+        calls.append(kwargs)
+        message = SimpleNamespace(content=json.dumps(["", mode, "", answer]))
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=complete))
+    )
+    service = SimpleNamespace(
+        get_workload_llm_client=lambda **kwargs: (client, "default")
+    )
+    parsed = parse_intent(
+        question,
+        SimpleNamespace(get_model_serving=lambda: service),
+        timetable,
+        59.3429,
+        18.0491,
+    )
+    assert calls[0]["model"] == "default"
+    assert "@city" in calls[0]["messages"][0]["content"]
+    assert parsed == {
+        "line": "",
+        "mode": mode,
+        "stop": "",
+        "destination": expected,
+        "parser": "Hopsworks",
+    }
+
+
+def test_city_ferry_uses_closest_reachable_pier_and_inbound_trip(gtfs):
+    gtfs["routes"] += "\nf,a,4,82"
+    gtfs["stops"] += (
+        "\n3,Slussen,59.3228,18.076\n4,Allmänna gränd,59.324,18.0945\n5,Skeppsholmen,59.325,18.092"
+    )
+    gtfs["trips"] += "\nf,01,003,Djurgården\nf,01,004,Outward"
+    gtfs["stop_times"] += (
+        "\n003,24:01:00,24:01:00,3,1,0\n003,24:05:00,24:05:00,4,2,0"
+        "\n003,24:08:00,24:08:00,5,3,0\n003,24:12:00,24:12:00,3,4,1"
+        "\n004,24:02:00,24:02:00,4,1,0\n004,24:06:00,24:06:00,3,2,0"
+        "\n004,24:11:00,24:11:00,2,3,1"
+    )
+    table = make_timetable(gtfs)
+    feeds = SimpleNamespace(table=table, engine=Engine(), sl=list)
+    now = origin(date(2026, 12, 16))
+    parsed = parse_intent("båt till stan", None, table)
+    for lat, lon, stop in [
+        (59.324, 18.0945, "Allmänna gränd"),
+        (59.325, 18.092, "Skeppsholmen"),
+    ]:
+        result = search(feeds, parsed, lat, lon, now)
+        assert [
+            (r["trip_id"], r["stop_name"], r["target_name"]) for r in result["rows"]
+        ] == [("003", stop, "Slussen")]
+    later = search(feeds, parsed, 59.324, 18.0945, now + 310)
+    assert later["rows"][0]["stop_name"] == "Skeppsholmen"
+    explicit = parse_intent("färjan från Allmänna gränd in till stan", None, table)
+    assert explicit["stop"] == "Allmänna gränd"
+    assert not search(feeds, explicit, 59.325, 18.092, now + 310)["rows"]
+
+
 def test_intermediate_station_requires_later_unskipped_call(gtfs):
     gtfs["stops"] += "\n3,Medborgarplatsen,59.314,18.073"
     gtfs["stop_times"] += "\n001,24:07:00,24:07:00,3,2,0\n002,24:02:00,24:02:00,3,0,0"

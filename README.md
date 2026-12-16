@@ -1,21 +1,28 @@
 # Transitmap
 
-Open **Apps → transitmap** in the Hopsworks project. The interface and microphone default to Swedish. Use **EN** in the header to open the English version or **SV** to return to Swedish. The map starts at Odenplan in Stockholm. Tap a vehicle for its next stops, use **Min plats** or tap the map to set the starting point. Type a question or tap the microphone and speak. Recording ends after about 1.1 seconds of quiet following speech, a second tap, or 15 seconds. The microphone and browser location need trusted HTTPS.
+Open **Apps → transitmap** in the Hopsworks project. The interface and microphone default to Swedish. Use **EN** in the header to open the English version or **SV** to return to Swedish. The live map starts at your current position if the browser confirms you have already granted location access. Otherwise it starts at Odenplan in Stockholm without prompting. Use **Min plats** to request your position, or tap the map to choose a starting point. Tap a vehicle for its next stops. Type a question or tap the microphone and speak. Recording ends after about 1.1 seconds of quiet following speech, a second tap, or 15 seconds. The microphone and browser location need trusted HTTPS.
 
 - Try “När går fyran?” and choose a direction, or “Buss 4 mot Radiohuset”. The speech menu offers **Svenska**, **English** and **Auto** independently of the page language. The input meter should move while you speak. Check browser permissions and the microphone input if it stays empty. You can edit the transcript.
 - Type a line number in **Linje** to show only that line on the live map. The filter matches the full number, including any letter suffix, and works with the vehicle type buttons. Press Enter or tap **Visa på kartan** to fit the matching vehicles in view. Clear with **×** or Escape.
+- Select **Flygbild** on the right to see Lantmäteriet aerial photos, then **Karta** to return to the street map. The switch works in both live view and history at zoom 13 and above. **Förhandsvisning** means that only lower-resolution previews are available. The imagery is a mosaic of aerial surveys, so it can be older than the street map.
+- The blue dot marks your starting point. A green **Kliv på här** pin marks the boarding stop for the first departure. Match each map pin's letter to the letter beside the stop name in the results. Tap a pin to find its departures or tap a departure to see your starting point and that stop together. When asked for a direction, choose one first.
 - On a phone, tap **Sök avgång** to collapse or reopen the panel. Scroll through departures inside the panel and select a stop to center the map.
+- Tap **×** beside the microphone or press Escape in the departure field to clear the search, results and boarding pins. Your location and map filters stay selected.
 - Buses have a golden yellow fill. Metro colors follow [SL's line groups](https://www.regionstockholm.se/4a272e/contentassets/d6c4da12e11843c0ab8249c297dfd8fe/fakta-om-sl-och-lanet-2020.pdf#page=53). Lines 10 and 11 are blue, 13 and 14 red, and 17, 18 and 19 green.
 - Tap a color under **Försening (min)** to show only vehicles in that delay range. Tap it again to clear the delay filter. The line and vehicle type selections stay in effect. **Visa på kartan** brings all matching vehicles into view.
 - Vehicle borders show predicted delay at the next stop, or the recorded delay at the selected stop during replay. The five shades run from orange to deep red for delays under 1 minute, 1 to under 3, 3 to under 5, 5 to under 10, and 10 minutes or more. White means early, on time or no current prediction. Tap a live vehicle to see the exact delay.
 - A green ring indicates a vehicle reported at the nearest stop by SL. **Beräknade positioner** interpolate straight lines between scheduled stops. **GPS** shows observed vehicles from SL Regional, with Sweden 3 as the fallback. Markers are thinned at lower zoom levels.
-- Departures first use the nearest reachable stop for each line and destination, then sort by departure time. The search covers 2 km and six hours. Walking times assume 1.3 m/s straight-line travel. An explicit origin skips the walk estimate. A time marked **Enligt tidtabell** has no live prediction.
+- Type or say “tbana till centralen” for the metro to T-Centralen or “bussen till kungsan” for a bus to Kungsträdgården. The heading shows how the app interpreted your question. Set your location with **Min plats** or tap the map.
+- “Båt till stan” searches for the nearest reachable pier with a ferry ending at Klara Mälarstrand, Nybroplan, Slussen or Strömkajen. The results show the arrival pier and, when different, the sign on the boat. For example, line 82 can show **Djurgården** on its return to Slussen.
+- Departures first use the nearest reachable stop for each line and destination, then sort by departure time. The search covers six hours. The usual 2 km radius does not apply to city-bound ferry searches. Walking times assume 1.3 m/s straight-line travel. An explicit origin skips the walk estimate. A time marked **Enligt tidtabell** has no live prediction.
 - Whisper transcribes up to 16 seconds of audio in memory. Results appear as text. Each search sends the question, selected coordinates rounded to four decimal places, ten nearby stops with distances and all distinct SL stop names to the default provider through the Hopsworks LLM gateway. Allow about 29,000 input tokens per search for a timetable with 5,094 names. The app does not save audio or location history. Browsers fetch the basemap from [OpenFreeMap](https://openfreemap.org/).
 - Try “till Medborgar Plottsen” or “från Plattan till Medborgarplatsen”. The app checks whether a trip calls at the destination after the boarding stop, including intermediate stations. It only lists direct trips. A local parser handles simple requests during gateway outages.
 
 ## Historik
 
 Select **Historik** in the header. The date is the Stockholm service day. Trips after midnight can belong to the previous day.
+
+On the live map, zoom in until the stop dots appear. Right-click a stop, boarding pin or departure result, then release and choose **Historiska förseningar**. On a touchscreen, press and hold. The station summary opens on today's Stockholm service day across all lines with the median and maximum delays. Change the date or line to narrow the results. Click outside the menu or press Escape to dismiss it.
 
 - **Enskild tur** lists journeys by route and scheduled departure. The fraction shows how many stops have reported times. Press **Spela** to play at 60× speed, drag the time slider or tap a stop. The marker interpolates straight lines between stops using reported times where available and scheduled times for gaps. The list shows both times and labels missing reports.
 - **Dygnsöversikt** starts with **Alla linjer**. Choose a line to narrow the results. **Medianförsening** and **Maxförsening** select the value used for the map and ranking. Search for a station or tap a marker to see both measures. Blue means early, green means under a minute late, orange means one to under five minutes late, red means at least five minutes late and gray means no reports.
@@ -26,7 +33,7 @@ Select **Historik** in the header. The date is the Stockholm service day. Trips 
 Use Linux with the architecture and libc of the app container, Python 3.12, Rust stable, Node.js 22, npm and unzip. Run from this repository.
 
 ```sh
-python -m pip install maturin pytest gtfs-realtime-bindings requests PyMySQL polars
+python -m pip install maturin pytest gtfs-realtime-bindings requests PyMySQL polars 'rasterio>=1.4.4,<2' 'Pillow>=11'
 bash build.sh
 cargo test --locked
 node --check app/static/map.js
@@ -47,6 +54,20 @@ Use the Hopsworks SDK matching the cluster with Apps, Feature Store and Model Re
 5. Open the app URL with a trailing slash. Check `health` relative to the app URL for `ready: true`, then `api/map` for `feed`, `timetable`, `live`, `positions` and `updates`. Initial import takes longer than subsequent restarts. The first recording loads the pinned model from the registry.
 
 Without both Sweden 3 keys, the live map uses [GTFS Sverige 2](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) and [SL Transport](https://www.trafiklab.se/api/other-apis/sl/transport/) for stop observations and predictions. It checks for Sweden 3 secrets every 15 minutes. A valid saved timetable stays available when refresh fails.
+
+### Stockholm aerial imagery
+
+Enable [Ortofoto Nedladdning](https://geotorget.lantmateriet.se/geodataprodukter/ortofoto-nedladdning-api) on the Geotorget system account. Store its username and password as a two-element JSON array in the app owner's private Hopsworks secret `LANTMATERIET_ORTHO`. Existing environments need Rasterio and Pillow from `app-requirements.txt`.
+
+To populate or refresh the cache, run this once in the project's authenticated Hopsworks environment with the HopsFS project mount available.
+
+```sh
+python "$HOPSFS_DIR_PATH/Resources/transitmap/cache_stockholm.py"
+```
+
+The script downloads 90 color orthophotos (60.5 GB for the 2025 survey) to `Resources/stockholm-ortho`. The 25 × 22.5 km rectangle covers Stockholm municipality, Solna and Sundbyberg. Rerunning the script reuses validated files and completed tiles. It publishes `stockholm.json` only after all images and tiles are ready. The cache survives app redeployments. Allow extra space for new surveys since the script keeps earlier files.
+
+Both live and historical maps read 2,064 prepared JPEG tiles at map zooms 13–16. At closer zooms the server reads the relevant portions of the local GeoTIFFs, converts SWEREF 99 TM to Web Mercator and caches recent tiles in memory. Outside the cached area it queries Lantmäteriet on demand. Public previews are available if full images cannot be loaded. Imagery does not use Trafiklab requests.
 
 ### Optional CPU model
 

@@ -5,11 +5,12 @@ from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Literal
 
+import imagery
 import polars as pl
 import uvicorn
 import voice
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from feeds import Feeds
 from history import replay
@@ -57,6 +58,31 @@ def snapshot(ui: UILanguage = "sv"):
     if not feeds.table:
         raise timetable_error(ui)
     return feeds.map_data()
+
+
+@app.get("/api/imagery")
+def imagery_source():
+    cached = imagery.archive()
+    return {"detail": bool(cached or (feeds.project and imagery.credentials()))}
+
+
+@app.get("/api/imagery/{z}/{x}/{y}")
+def imagery_tile(z: int, x: int, y: int, detail: bool = False):
+    if not imagery.tile_bounds(z, x, y) or (not detail and z != 12):
+        raise HTTPException(404)
+    try:
+        data = imagery.photo(z, x, y, int(time.time() // 86400), detail)
+    except PermissionError:
+        raise HTTPException(503) from None
+    except Exception:
+        raise HTTPException(502) from None
+    if not data:
+        raise HTTPException(404)
+    return Response(
+        data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 class Point(BaseModel):

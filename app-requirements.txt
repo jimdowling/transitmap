@@ -5,3 +5,5 @@ PyMySQL>=1.1
 faster-whisper==1.2.1
 openai>=1.55,<3
 requests>=2.32
+rasterio>=1.4.4,<2
+Pillow>=11

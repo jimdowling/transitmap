@@ -21,7 +21,19 @@ function progressAt(times,stamp){
     return {index,fraction:(stamp-times[index])/(times[next]-times[index])};
 }
 
-if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt};
+function matchingStation(rows,stop){
+    const name=stop.stop_name.trim().toLocaleLowerCase('sv');
+    let best=null,limit=600;
+    for(const r of rows){
+        if(r.stop_name.trim().toLocaleLowerCase('sv')!==name)continue;
+        // The archive groups nearby platforms and can use different IDs from live GTFS.
+        const meters=Math.hypot((r.lat-stop.lat)*111200,(r.lon-stop.lon)*111200*Math.cos(stop.lat*Math.PI/180));
+        if(meters<limit){best=r;limit=meters;}
+    }
+    return best;
+}
+
+if(typeof module!=='undefined')module.exports={delayColor,timeline,progressAt,matchingStation};
 else setupReplay();
 
 function setupReplay(){
@@ -33,7 +45,40 @@ function setupReplay(){
     const point=r=>[r.lat,r.lon];
     const stamp=seconds=>new Date(seconds*1000).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm'});
     const at=seconds=>clock(seconds)+(new Date(seconds*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})>day.value?' +1':'');
-    let summary=false,token=0,allRoutes=[],stations=[],animation,liveView,selected;
+    let summary=false,token=0,allRoutes=[],stations=[],animation,liveView,selected,targetStop;
+    const liveStops=L.layerGroup().addTo(map);
+    let sites=[],siteDay,loadingSites=false;
+    async function drawSites(){
+        liveStops.clearLayers();
+        if(replaying || map.getZoom()<initialZoom || loadingSites)return;
+        const date=today();
+        if(siteDay!==date){
+            loadingSites=true;
+            try{
+                const result=await request('replay?view=stations&day='+date);
+                sites=result.rows;
+                siteDay=date;
+            }catch{
+                setTimeout(drawSites,30000);
+                return;
+            }finally{loadingSites=false;}
+            if(replaying || map.getZoom()<initialZoom)return;
+        }
+        const bounds=map.getBounds();
+        for(const site of sites){
+            if(!bounds.contains(point(site)))continue;
+            const marker=L.marker(point(site),{
+                icon:L.divIcon({className:'live-stop',iconSize:[18,18]}),
+                title:site.stop_name,zIndexOffset:-1500
+            }).addTo(liveStops);
+            const el=marker.getElement();
+            el.setAttribute('aria-label',site.stop_name);
+            const open=stopActions(el,site);
+            marker.on('click',e=>open(e.originalEvent));
+        }
+    }
+    map.on('moveend',drawSites);
+    drawSites();
     function stop(){
         cancelAnimationFrame(animation);
         animation=null;
@@ -60,7 +105,7 @@ function setupReplay(){
     $('fold').onclick=()=>{
         if(window.matchMedia('(max-width:960px),(max-height:520px)').matches)fold(!$('panel').classList.contains('collapsed'));
     };
-    function toggle(){
+    function toggle(station=null){
         if(recorder?.state==='recording')return;
         replaying=!replaying;
         ++token;
@@ -71,16 +116,25 @@ function setupReplay(){
         fold(false);
         if(replaying){
             pauseRefresh();
+            liveStops.clearLayers();
             liveView=[map.getCenter(),map.getZoom()];
             draw();
             pin.remove();
+            stopLayer.remove();
             layer.addTo(map);
             day.max=today();
-            day.value=day.value||day.max;
-            load(true);
+            if(station){
+                day.value=day.max;
+                metric.value='median';
+                switchView(true,station);
+            }else{
+                day.value=day.value||day.max;
+                load(true);
+            }
         }else{
             layer.remove();
             pin.addTo(map);
+            stopLayer.addTo(map);
             map.setView(...liveView,{animate:false});
             if(!$('results').childElementCount){
                 message('');
@@ -89,7 +143,8 @@ function setupReplay(){
             refresh();
         }
     }
-    $('history').onclick=$('live').onclick=toggle;
+    $('history').onclick=$('live').onclick=()=>toggle();
+    map.on('stopHistory',e=>toggle(e.station));
     function fit(rows){
         if(!rows.length)return;
         const panel=$('panel').getBoundingClientRect();
@@ -173,20 +228,21 @@ function setupReplay(){
             list.append(retry);
         }
     }
-    function switchView(daily){
+    function switchView(daily,station=null){
         summary=daily;
+        targetStop=station;
         $('journeyControls').hidden=daily;
         $('stationControls').hidden=!daily;
         $('byTrip').setAttribute('aria-pressed',String(!daily));
         $('byStop').setAttribute('aria-pressed',String(daily));
-        $('filterStops').value='';
+        $('filterStops').value=station?.stop_name||'';
         if(daily)route.value='';
-        load(!allRoutes.length);
+        load(!!station || !allRoutes.length);
     }
     $('byTrip').onclick=()=>switchView(false);
     $('byStop').onclick=()=>switchView(true);
     day.onchange=()=>load(true);
-    route.onchange=()=>{$('filterStops').value='';load();};
+    route.onchange=()=>{if(!targetStop)$('filterStops').value='';load();};
     runs.onchange=()=>load(false,true);
     function item(title,subtitle,value,note,action){
         const btn=node('button','');
@@ -201,8 +257,9 @@ function setupReplay(){
     function focus(r,label){
         if($('toggle').offsetWidth || innerWidth<=960 || innerHeight<=520)fold(true);
         map.setView(point(r),Math.max(14,map.getZoom()),{animate:false});
-        L.popup({autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
-            .setLatLng(point(r)).setContent(node('div',label,'replay-tip')).openOn(map);
+        const width=Math.min(340,innerWidth-72);
+        L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
+            .setLatLng(point(r)).setContent(typeof label==='string'?node('div',label,'replay-tip'):label).openOn(map);
     }
     function dot(r,seconds,action,compact=false){
         return L.circleMarker(point(r),{
@@ -277,11 +334,17 @@ function setupReplay(){
     function showStations(recenter=true){
         const key=metric.value;
         const sorted=[...stations].sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
-        const count=sorted.reduce((n,r)=>n+r.reported,0);
-        const total=sorted.reduce((n,r)=>n+r.scheduled,0);
-        coverage.textContent=count+' / '+total+t(' avgångar rapporterade · Minus betyder tidig avgång.',' departures reported · Negative means early.');
         function stationInfo(r){
-            focus(r,r.stop_name+'\nMedian '+delayText(r.median)+' · Max '+delayText(r.maximum)+'\n'+r.reported+'/'+r.scheduled+t(' rapporterade',' reported'));
+            const card=node('div','','station-summary');
+            card.append(node('strong',r.stop_name),node('small',day.value+' · '+route.selectedOptions[0].textContent));
+            const stats=node('div','','station-stats');
+            for(const [name,value] of [['Median',r.median],['Max',r.maximum]]){
+                const column=node('div','');
+                column.append(node('small',name),node('b',delayText(value)));
+                stats.append(column);
+            }
+            card.append(stats,node('small',r.reported+'/'+r.scheduled+t(' avgångar rapporterade',' departures reported')));
+            focus(r,card);
         }
         function renderList(center=true){
             map.closePopup();
@@ -289,7 +352,11 @@ function setupReplay(){
             list.replaceChildren();
             list.scrollTop=0;
             const query=$('filterStops').value.toLocaleLowerCase('sv').trim();
-            const hits=sorted.filter(r=>r.stop_name.toLocaleLowerCase('sv').includes(query));
+            const exact=targetStop && matchingStation(sorted,targetStop);
+            const hits=targetStop?[exact].filter(Boolean):sorted.filter(r=>r.stop_name.toLocaleLowerCase('sv').includes(query));
+            const count=hits.reduce((n,r)=>n+r.reported,0);
+            const total=hits.reduce((n,r)=>n+r.scheduled,0);
+            coverage.textContent=hits.length?count+' / '+total+t(' avgångar rapporterade · Minus betyder tidig avgång.',' departures reported · Negative means early.'):'';
             for(const r of [...hits].reverse())dot(r,r[key],()=>stationInfo(r),hits.length>250);
             let offset=0;
             function more(){
@@ -309,12 +376,21 @@ function setupReplay(){
                 }
             }
             more();
+            if(exact){
+                list.firstChild.classList.add('selected');
+                stationInfo(exact);
+                return;
+            }
+            if(targetStop){
+                list.textContent=t('Inga avgångar i historiken för ','No departures recorded for ')+targetStop.stop_name+'.';
+                return;
+            }
             if(!hits.length)list.textContent=t('Inga hållplatser hittades.','No stops found.');
             if(!center)return;
             if(route.value || query)fit(hits);
             else fit([{lat:59.303,lon:17.99},{lat:59.36,lon:18.14}]);
         }
-        $('filterStops').oninput=()=>renderList();
+        $('filterStops').oninput=()=>{targetStop=null;renderList();};
         renderList(recenter);
     }
     metric.onchange=()=>{if(stations.length)showStations(false);};
