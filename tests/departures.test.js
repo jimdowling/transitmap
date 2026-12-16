@@ -49,8 +49,12 @@ test('location selects the nearest rail stop for suggestions and destination sea
     $('query').value='Slu';
     $('query').dispatchEvent(new w.Event('input'));
     await settle();
-    assert.equal($('stations').options[0].value,'Slussen');
-    $('query').value='Slussen';
+    const option=$('stations').firstElementChild;
+    assert.equal(option.textContent,'Slussen');
+    assert.equal(option.querySelector('strong').textContent,'Slu');
+    option.click();
+    assert.equal($('query').value,'Slussen');
+    assert.ok($('stations').hidden);
     w.document.querySelector('form').requestSubmit();
     await settle();
     assert.deepEqual(calls.find(c=>c.url==='/api/ask').body,{
@@ -62,6 +66,94 @@ test('location selects the nearest rail stop for suggestions and destination sea
     await settle();
     assert.equal(calls.at(-1).body.origin,'');
     assert.equal(calls.at(-1).body.automatic,false);
+});
+
+test('filter both fields locally and select a station by keyboard or click',async t=>{
+    let reads=0;
+    const {w,$}=page(t,'sv',url=>{
+        if(url!=='/api/stations')return [];
+        reads++;
+        return {names:['Årsta','Årstaberg','Södra station','T-Centralen']};
+    });
+    const from=$('fromStation'),to=$('query'),list=$('stations');
+    const type=(field,text)=>{
+        field.focus();
+        field.value=text;
+        field.dispatchEvent(new w.Event('input'));
+    };
+    const key=(field,key)=>field.dispatchEvent(new w.KeyboardEvent('keydown',{key}));
+    type(from,'a');
+    await settle();
+    assert.equal(reads,0);
+    type(from,'ars');
+    await settle();
+    assert.equal(list.childElementCount,2);
+    assert.equal(from.getAttribute('aria-expanded'),'true');
+    key(from,'ArrowDown');
+    key(from,'ArrowDown');
+    assert.equal(from.getAttribute('aria-activedescendant'),list.lastChild.id);
+    key(from,'Enter');
+    assert.equal(from.value,'Årstaberg');
+    assert.ok(list.hidden);
+    assert.equal(w.document.activeElement,to);
+    type(to,'t cen');
+    assert.equal(list.firstChild.textContent,'T-Centralen');
+    key(to,'Escape');
+    assert.equal(to.value,'t cen');
+    assert.ok(list.hidden);
+    type(to,'sodra');
+    list.firstChild.click();
+    assert.equal(to.value,'Södra station');
+    type(to,'buss 4');
+    assert.ok(list.hidden);
+    assert.equal(reads,1);
+});
+
+test('late stop names cannot restore a dismissed or superseded list',async t=>{
+    const data=Promise.withResolvers();
+    const {w,$}=page(t,'sv',()=>data.promise);
+    const field=$('query');
+    field.focus();
+    for(const text of ['sl','slu','sl']){
+        field.value=text;
+        field.dispatchEvent(new w.Event('input'));
+    }
+    data.resolve(stations);
+    await settle();
+    assert.equal($('stations').childElementCount,2);
+    field.blur();
+    assert.ok($('stations').hidden);
+    assert.equal(field.getAttribute('aria-expanded'),'false');
+});
+
+test('a selected origin shows grouped lines and sends the selected service directly',async t=>{
+    const calls=[];
+    const {w,$}=page(t,'sv',(url,body)=>{
+        if(url==='/api/stations')return stations;
+        if(url==='/api/suggestions')return [
+            {mode:'bus',line:'53'},{mode:'train',line:'40'},
+            {mode:'metro',line:'19'},{mode:'bus',line:'4'}
+        ];
+        calls.push(body);
+        return {rows:[],message:'OK',intent:{}};
+    });
+    const from=$('fromStation');
+    from.focus();
+    from.value='Ode';
+    from.dispatchEvent(new w.Event('input'));
+    await settle();
+    $('stations').firstChild.click();
+    await settle();
+    const buttons=Array.from($('examples').querySelectorAll('button'));
+    assert.deepEqual(buttons.map(b=>b.getAttribute('aria-label')),[
+        'Tunnelbana 19','Tåg 40','Buss 4','Buss 53'
+    ]);
+    assert.match($('examples').textContent,/Odenplan · närmaste 90 min/);
+    buttons[1].click();
+    await settle();
+    assert.equal(calls[0].origin,'Odenplan');
+    assert.deepEqual(calls[0].suggestion,{mode:'train',line:'40'});
+    assert.equal(calls[0].automatic,false);
 });
 
 test('a manual origin survives delayed station data and another location fix',async t=>{

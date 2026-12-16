@@ -73,17 +73,16 @@
     <form>
       <div class="journey-field">
         <label for="fromStation" data-en="From">Från</label>
-        <input id="fromStation" name="origin" placeholder="Vald plats på kartan" data-en-placeholder="Selected map location" list="stations" enterkeyhint="next" maxlength="120" autocomplete="off">
+        <input id="fromStation" name="origin" placeholder="Vald plats på kartan" data-en-placeholder="Selected map location" role="combobox" aria-controls="stations" aria-expanded="false" aria-autocomplete="list" enterkeyhint="next" maxlength="120" autocomplete="off">
         <button type="button" id="clearFrom" aria-label="Rensa startplats" title="Rensa startplats" data-en-label="Clear origin" data-en-title="Clear origin" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
       </div>
       <div class="journey-field">
         <label for="query" data-en="To">Till</label>
-        <input id="query" name="destination" placeholder="Hållplats / linje" data-en-placeholder="Stop or line" list="stations" enterkeyhint="search" required maxlength="240" autocomplete="off">
+        <input id="query" name="destination" placeholder="Hållplats / linje" data-en-placeholder="Stop or line" role="combobox" aria-controls="stations" aria-expanded="false" aria-autocomplete="list" enterkeyhint="search" required maxlength="240" autocomplete="off">
         <button type="button" id="clearQuery" aria-label="Rensa sökning" title="Rensa sökning" data-en-label="Clear search" data-en-title="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
         <button type="button" id="mic" aria-label="Spela in en fråga" data-en-label="Record question" title="Ställ en fråga på svenska eller engelska" data-en-title="Record a question in Swedish or English"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
         <button type="submit" class="send" title="Sök" aria-label="Sök" data-en-title="Search" data-en-label="Search"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
       </div>
-      <datalist id="stations"></datalist>
     </form>
     <div class="options">
       <span id="place" data-en="Near Odenplan · Tap map to change">Vid Odenplan · Ändra på kartan</span>
@@ -137,6 +136,7 @@
     </section>
   </section>
   <div id="source"></div>
+  <div id="stations" role="listbox" aria-label="Hållplatser" data-en-label="Stops" hidden></div>
   <div id="stopMenu" popover="manual" role="dialog" aria-labelledby="menuStation">
     <strong id="menuStation"></strong>
     <button id="delayHistory" data-en="Historical delays">Historiska förseningar</button>

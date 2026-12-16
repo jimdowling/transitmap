@@ -50,7 +50,10 @@ form{flex:none;padding:0 5px 0 12px;border:1px solid #cddbd6;background:#f7faf9;
 .journey-field+.journey-field{border-top:1px solid #d5e3df}
 .journey-field label{width:44px;flex:none;color:#006956;font-size:13px;font-weight:650}
 .journey-field input{width:100%;height:42px}
-.journey-field input::-webkit-calendar-picker-indicator{display:none!important}
+#stations{position:fixed;z-index:3;overflow:auto;overscroll-behavior:contain;background:white;border:1px solid #cddbd6;border-radius:12px;box-shadow:var(--shadow);padding:4px}
+#stations [role=option]{padding:12px;min-height:44px;cursor:pointer;border-radius:8px;font-size:14px}
+#stations [role=option]:hover,#stations [aria-selected=true]{background:#e2f4ee}
+#stations strong{color:#006956}
 form:focus-within{box-shadow:0 0 0 2px #1c8b7059}
 input{flex:1;outline:none}
 form button{padding:9px}
@@ -66,6 +69,12 @@ form button{padding:9px}
 #examples{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
 #examples:empty,#examples[hidden]{display:none}
 #examples button{border:1px solid #dfe7e5;border-radius:50px;padding:6px 12px}
+.services{width:100%;min-width:0}
+.service-row{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.service-row>span{width:77px;flex:none}
+.service-lines{display:flex;flex-wrap:wrap}
+#examples .service-lines button{min-width:44px;min-height:44px;padding:3px;border:none;border-radius:10px}
+.service-lines .route{padding:5px 7px}
 nav{top:88px;right:20px;gap:3px;padding:6px;max-width:calc(100vw - 32px);overflow:auto}
 nav button{white-space:nowrap;border-radius:12px}
 nav i{width:9px;height:9px;border-radius:50%}
@@ -172,7 +181,7 @@ nav i{width:9px;height:9px;border-radius:50%}
  #panel{max-height:calc(100dvh - var(--top) - 36px - env(safe-area-inset-bottom));width:min(355px,calc(100% - var(--edge) - 12px))}
  #mapTools{left:auto;right:max(12px,env(safe-area-inset-right))}
  nav{left:auto;right:max(12px,env(safe-area-inset-right));max-width:calc(100% - var(--edge) - 380px - env(safe-area-inset-right))}
- #panel:not(.collapsed) #examples{display:none}
+ #panel:not(.collapsed) #examples:not(:has(.services)){display:none}
 }
 @media(max-height:520px) and (min-width:681px) and (max-width:770px){
  #lineFilter{width:112px}

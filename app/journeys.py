@@ -353,9 +353,11 @@ def suggested_lines(feeds, lat, lon, now, origin=None, automatic=False):
         board, expected = boarding_time(feeds.engine, row, now)
         leaves = expected or row["dep"]
         walk = 0 if stop and not automatic else math.ceil(meters / 1.3)
-        if board and leaves >= now + walk + 30:
+        if board and now + walk + 30 <= leaves <= now + 90 * 60:
             best[key] = min(best.get(key, math.inf), leaves + walk)
     ranked = sorted(best, key=best.get)
+    if stop:
+        return [{"mode": mode, "line": line} for mode, line in ranked]
     diverse = {}
     for mode, line in ranked:
         diverse.setdefault(mode, (mode, line))

@@ -24,8 +24,8 @@ if(ui==='en'){
 }
 $('lang').value=ui;
 $('query').oninvalid=e=>e.target.setCustomValidity(t('Skriv en fråga om en avgång.','Enter a departure question.'));
-$('query').oninput=e=>{
-    e.target.setCustomValidity('');
+$('query').oninput=()=>{
+    $('query').setCustomValidity('');
     updateClearButton();
 };
 const colors = {bus:'#deac14', metro:'#132f30', train:'#703cbc', tram:'#a5500e', ferry:'#008781'};
@@ -282,28 +282,115 @@ function stations(){
     });
     return stationRequest;
 }
+const stopList=$('stations');
+let editing,highlight=-1,stopIndex,editId=0;
+function closeStops(){
+    if(!editing)return;
+    editing.setAttribute('aria-expanded','false');
+    editing.removeAttribute('aria-activedescendant');
+    editing=null;
+    editId++;
+    highlight=-1;
+    stopList.hidden=true;
+    stopList.replaceChildren();
+}
+function positionStops(){
+    if(stopList.hidden)return;
+    const box=editing.parentElement.getBoundingClientRect();
+    const viewport=window.visualViewport;
+    const top=viewport?.offsetTop || 0;
+    const above=box.top-top-10;
+    const below=top+(viewport?.height || innerHeight)-box.bottom-10;
+    const up=below<225 && above>below;
+    Object.assign(stopList.style,{
+        left:box.left+'px',width:box.width+'px',
+        maxHeight:Math.max(44,Math.min(230,up?above:below))+'px'
+    });
+    stopList.style.top=(up?box.top-stopList.offsetHeight-4:box.bottom+4)+'px';
+}
+window.addEventListener('resize',positionStops);
+window.addEventListener('scroll',positionStops,true);
+window.visualViewport?.addEventListener('resize',positionStops);
+window.visualViewport?.addEventListener('scroll',positionStops);
+if(window.ResizeObserver)new ResizeObserver(positionStops).observe($('panel'));
+function stationKey(text){
+    return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/-/g,' ');
+}
+function chooseStation(name,keyboard=false){
+    const field=editing;
+    closeStops();
+    field.value=name;
+    field.oninput();
+    if(field===fromStation)showSuggestions();
+    if(!keyboard)field.blur();
+    else if(field===fromStation)$('query').focus();
+}
+stopList.onmousedown=e=>e.preventDefault();
 async function completeStation(field){
-    const term=field.value.trim().toLocaleLowerCase('sv');
-    const list=$('stations');
-    list.replaceChildren();
-    if(term.length<2)return;
-    try{
-        const {names}=await stations();
-        if(document.activeElement!==field || field.value.trim().toLocaleLowerCase('sv')!==term)return;
-        const prefixes=[],others=[];
-        for(const name of names){
-            const key=name.toLocaleLowerCase('sv');
-            if(key.startsWith(term))prefixes.push(name);
-            else if(others.length<12 && key.includes(term))others.push(name);
-            if(prefixes.length===12)break;
-        }
-        const hits=prefixes.concat(others).slice(0,12);
-        list.replaceChildren(...hits.map(name=>new Option(name,name)));
-    }catch{ /* Free text works without station suggestions. */ }
+    closeStops();
+    const term=stationKey(field.value.trim());
+    if(term.length<2 || document.activeElement!==field)return;
+    editing=field;
+    if(!stopIndex){
+        const id=editId;
+        let data;
+        try{data=await stations();}
+        catch{return;}
+        stopIndex??=data.names.map(name=>({name,key:stationKey(name)}));
+        if(id!==editId || stationKey(field.value.trim())!==term)return;
+    }
+    const prefixes=[],others=[];
+    for(const {name,key} of stopIndex){
+        const index=key.indexOf(term);
+        if(index===0)prefixes.push({name,index});
+        else if(index>0 && others.length<12)others.push({name,index});
+        if(prefixes.length===12)break;
+    }
+    const hits=prefixes.concat(others).slice(0,12);
+    if(!hits.length || hits.length===1 && hits[0].name===field.value)return;
+    for(const {name,index} of hits){
+        const option=node('div',name.slice(0,index));
+        const end=index+term.length;
+        option.append(node('strong',name.slice(index,end)),name.slice(end));
+        option.id='station-'+stopList.childElementCount;
+        option.setAttribute('role','option');
+        option.onclick=()=>chooseStation(name);
+        stopList.append(option);
+    }
+    field.setAttribute('aria-expanded','true');
+    stopList.hidden=false;
+    stopList.scrollTop=0;
+    positionStops();
 }
 for(const field of [fromStation,$('query')]){
-    field.addEventListener('focus',()=>completeStation(field));
     field.addEventListener('input',()=>completeStation(field));
+    field.addEventListener('focus',()=>completeStation(field));
+    field.addEventListener('blur',closeStops);
+    field.addEventListener('keydown',e=>{
+        if(e.isComposing)return;
+        if(e.key==='Escape' && !stopList.hidden){
+            closeStops();
+        }else if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+            if(stopList.hidden)completeStation(field);
+            const options=stopList.children;
+            if(!options.length)return;
+            options[highlight]?.removeAttribute('aria-selected');
+            if(e.key==='ArrowDown')highlight=(highlight+1)%options.length;
+            else highlight=highlight<=0?options.length-1:highlight-1;
+            const active=options[highlight];
+            active.setAttribute('aria-selected','true');
+            field.setAttribute('aria-activedescendant',active.id);
+            active.scrollIntoView?.({block:'nearest'});
+        }else if(e.key==='Enter' && highlight>=0){
+            chooseStation(stopList.children[highlight].textContent,true);
+        }else if(e.key==='Enter' && field===fromStation){
+            $('query').focus();
+        }else if(e.key==='Escape' && field===$('query')){
+            $('clearQuery').click();
+        }else return;
+        e.preventDefault();
+        e.stopPropagation();
+    });
 }
 function setFrom(value,auto=false){
     fromStation.value=value;
@@ -335,12 +422,6 @@ fromStation.oninput=()=>{
     if(question)resetDepartures($('query').value);
 };
 fromStation.onchange=()=>showSuggestions();
-fromStation.onkeydown=e=>{
-    if(e.key==='Enter' && !e.isComposing){
-        e.preventDefault();
-        $('query').focus();
-    }
-};
 $('clearFrom').onclick=()=>{
     fromStation.value='';
     fromStation.oninput();
@@ -570,7 +651,7 @@ async function refresh(){
     try{
         snapshot=await request('map');
         if(autoPoint)fillFrom(autoPoint);
-        else if(!replaying && !$('examples').hidden)showSuggestions();
+        else if(!replaying && !$('examples').hidden && editing!==fromStation)showSuggestions();
         if(!observedAt && !snapshot.live)nearby();
         $('status').classList.toggle('live',snapshot.live);
         $('status').textContent=snapshot.live?'GPS · '+ago(snapshot.positions):t('Beräknade positioner','Estimated positions');
@@ -616,9 +697,6 @@ $('clearQuery').onclick=()=>{
     if(recorder?.state==='recording')recorder.stop();
     showSuggestions();
     $('query').focus({preventScroll:true});
-};
-$('query').onkeydown=e=>{
-    if(e.key==='Escape' && !e.isComposing)$('clearQuery').click();
 };
 function row(item,title,subtitle,select,stop){
     const btn=node('button','','result');
@@ -707,6 +785,30 @@ function showSuggestions(){
     $('examples').hidden=false;
     if(Date.now()>=nextSuggestions)suggestLines();
 }
+function stationServices(start,lines){
+    const services=node('div','','services');
+    services.append(node('small',start+t(' · närmaste 90 min',' · next 90 min')));
+    for(const mode of ['metro','train','tram','bus','ferry']){
+        const group=lines.filter(line=>line.mode===mode);
+        if(!group.length)continue;
+        const row=node('div','','service-row');
+        row.append(node('span',modes[mode]));
+        const buttons=node('div','','service-lines');
+        group.sort((a,b)=>a.line.localeCompare(b.line,'sv',{numeric:true}));
+        for(const line of group){
+            const button=node('button','');
+            button.setAttribute('aria-label',vehicle(line));
+            const badge=node('span',line.line,'route');
+            paintVehicle(badge,line);
+            button.append(badge);
+            button.onclick=()=>ask(vehicle(line),'',line);
+            buttons.append(button);
+        }
+        row.append(buttons);
+        services.append(row);
+    }
+    return services;
+}
 async function suggestLines(){
     const point=origin;
     const start=fromStation.value;
@@ -716,6 +818,13 @@ async function suggestLines(){
         const lines=await request('suggestions',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify(departurePoint())});
         if(point!==origin || start!==fromStation.value)return;
+        if(start.trim()){
+            const content=lines.length?stationServices(start,lines):node('small',t(
+                'Inga tillgängliga avgångar från '+start+' de närmaste 90 minuterna.',
+                'No available departures from '+start+' in the next 90 minutes.'));
+            examples.replaceChildren(content);
+            return;
+        }
         const buttons=lines.map(line=>{
             const button=node('button',vehicle(line));
             button.onclick=()=>ask(button.textContent,'',line);

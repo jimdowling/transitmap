@@ -429,10 +429,13 @@ def test_suggestions_prefer_different_modes(timetable):
         for i, (mode, line) in enumerate(routes)
     ]
     feeds = SimpleNamespace(
-        table=SimpleNamespace(rows=pl.concat(calls)), engine=Engine()
+        table=SimpleNamespace(rows=pl.concat(calls), stop_names=["Odenplan"]),
+        engine=Engine(),
     )
     options = suggested_lines(feeds, 59.3429, 18.0491, now)
     assert [item["line"] for item in options] == ["4", "17", "40"]
+    services = suggested_lines(feeds, 59.3429, 18.0491, now, "Odenplan")
+    assert [(s["mode"], s["line"]) for s in services] == routes
 
 
 def test_late_departure_and_cancellation(timetable):
