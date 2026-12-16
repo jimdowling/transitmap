@@ -7,6 +7,7 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 - Select **Flygbild** on the right to see Lantmäteriet aerial photos, then **Karta** to return to the street map. The switch works in both live view and history at zoom 13 and above. **Förhandsvisning** means that only lower-resolution previews are available. The imagery is a mosaic of aerial surveys, so it can be older than the street map.
 - The blue dot marks your starting point. A green **Kliv på här** pin marks the boarding stop for the first departure. Match each map pin's letter to the letter beside the stop name in the results. Tap a pin to find its departures or tap a departure to see your starting point and that stop together. When asked for a direction, choose one first.
 - On a phone, tap **Sök avgång** to collapse or reopen the panel. Scroll through departures inside the panel and select a stop to center the map.
+- The buttons under **Sök avgång** suggest up to three lines with upcoming departures within a 2 km walk of your chosen location. The app sends that point to the Hopsworks app on location changes and once a minute while suggestions are visible. It uses the timetable and current trip updates. Selecting a suggestion uses the line and transport mode directly and skips the LLM.
 - Tap **×** beside the microphone or press Escape in the departure field to clear the search, results and boarding pins. Your location and map filters stay selected.
 - Buses have a golden yellow fill. Metro colors follow [SL's line groups](https://www.regionstockholm.se/4a272e/contentassets/d6c4da12e11843c0ab8249c297dfd8fe/fakta-om-sl-och-lanet-2020.pdf#page=53). Lines 10 and 11 are blue, 13 and 14 red, and 17, 18 and 19 green.
 - Tap a color under **Försening (min)** to show only vehicles in that delay range. Tap it again to clear the delay filter. The line and vehicle type selections stay in effect. **Visa på kartan** brings all matching vehicles into view.
@@ -15,7 +16,7 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 - Type or say “tbana till centralen” for the metro to T-Centralen or “bussen till kungsan” for a bus to Kungsträdgården. The heading shows how the app interpreted your question. Set your location with **Min plats** or tap the map.
 - “Båt till stan” searches for the nearest reachable pier with a ferry ending at Klara Mälarstrand, Nybroplan, Slussen or Strömkajen. The results show the arrival pier and, when different, the sign on the boat. For example, line 82 can show **Djurgården** on its return to Slussen.
 - Departures first use the nearest reachable stop for each line and destination, then sort by departure time. The search covers six hours. The usual 2 km radius does not apply to city-bound ferry searches. Walking times assume 1.3 m/s straight-line travel. An explicit origin skips the walk estimate. A time marked **Enligt tidtabell** has no live prediction.
-- Whisper transcribes up to 16 seconds of audio in memory. Results appear as text. Each search sends the question, selected coordinates rounded to four decimal places, ten nearby stops with distances and all distinct SL stop names to the default provider through the Hopsworks LLM gateway. Allow about 29,000 input tokens per search for a timetable with 5,094 names. The app does not save audio or location history. Browsers fetch the basemap from [OpenFreeMap](https://openfreemap.org/).
+- Whisper transcribes up to 16 seconds of audio in memory. Results appear as text. Each typed or spoken search sends the question, selected coordinates rounded to four decimal places, ten nearby stops with distances and all distinct SL stop names to the default provider through the Hopsworks LLM gateway. Allow about 29,000 input tokens per search for a timetable with 5,094 names. The app does not save audio or location history. Browsers fetch the basemap from [OpenFreeMap](https://openfreemap.org/).
 - Try “till Medborgar Plottsen” or “från Plattan till Medborgarplatsen”. The app checks whether a trip calls at the destination after the boarding stop, including intermediate stations. It only lists direct trips. A local parser handles simple requests during gateway outages.
 
 ## Historik
@@ -48,7 +49,7 @@ The build produces a PyO3 extension in `app/event_engine.so` and places locked J
 
 Use the Hopsworks SDK matching the cluster with Apps, Feature Store and Model Registry support, plus `huggingface_hub`. Configure `hopsworks.login()` for a dedicated project and deployment identity. This app uses the Hopsworks 5.3 development APIs including app database access and the workload LLM client.
 
-1. Select the project's default chat model in Hopsworks. The optional CPU setup below is for a project with an empty gateway.
+1. Select the project's default chat model in the Hopsworks LLM gateway. The current deployment uses the OpenAI provider. Choose a model with room for the station list.
 2. For the live timetable and departure predictions, create two private secrets for the app owner. Use separate [GTFS Sweden 3](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/) keys named `TRAFIKLAB_GTFS_STATIC_KEY` and `TRAFIKLAB_GTFS_RT_KEY`. Use a fresh, dedicated quota. Never put keys in the application folder. Rotate credentials previously committed to repository history.
 3. For live GPS and the archive including commuter trains, configure the app owner's private [GTFS Regional](https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/) keys as `TRAFIKLAB_REGIONAL_STATIC_KEY` and `TRAFIKLAB_REGIONAL_RT_KEY` before startup. Each dataset uses its own schedule and trip identifiers.
 4. Run `python deploy.py` from outside the running app. This registers [Whisper small](https://huggingface.co/Systran/faster-whisper-small) as `transitmap_whisper_small` version 1, creates the `transitmap` environment from `python-app-pipeline` on first use, uploads the app to `Resources/transitmap` and starts or redeploys a private custom app. Update an existing environment separately if `app-requirements.txt` changes.
@@ -66,20 +67,11 @@ To populate or refresh the cache, run this once in the project's authenticated H
 python "$HOPSFS_DIR_PATH/Resources/transitmap/cache_stockholm.py"
 ```
 
+To restore a backup, upload the original `.tif` files with their filenames unchanged to `Resources/stockholm-ortho` before running the command. The script still needs access to the catalog and imagery outside the grid for boundary tiles.
+
 The script downloads 90 color orthophotos (60.5 GB for the 2025 survey) to `Resources/stockholm-ortho`. The 25 × 22.5 km rectangle covers Stockholm municipality, Solna and Sundbyberg. Rerunning the script reuses validated files and completed tiles. It publishes `stockholm.json` only after all images and tiles are ready. The cache survives app redeployments. Allow extra space for new surveys since the script keeps earlier files.
 
 Both live and historical maps read 2,064 prepared JPEG tiles at map zooms 13–16. At closer zooms the server reads the relevant portions of the local GeoTIFFs, converts SWEREF 99 TM to Web Mercator and caches recent tiles in memory. Outside the cached area it queries Lantmäteriet on demand. Public previews are available if full images cannot be loaded. Imagery does not use Trafiklab requests.
-
-### Optional CPU model
-
-On the CPU-only Proxmox installation the dedicated `transitmap` namespace uses a project-local KServe runtime. The manifest overrides the vLLM runtime selection in this namespace and serves only `transitintent`. Use a dedicated namespace. Skip this section on a project with an existing chat provider.
-
-```sh
-KUBECONFIG=/path/to/cluster-config kubectl create -f cpu-runtime.yaml
-python setup_intent.py
-```
-
-This imports [Qwen2.5 1.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), starts a single `transitintent` deployment and sets it as the project default. It runs separately from the Python app. The runtime uses Transformers on CPU in the Hopsworks vLLM image. It implements model discovery and non-streaming chat completions for short questions. One request can run at a time. The app falls back to local parsing when the model is busy.
 
 ## Storage and request budget
 

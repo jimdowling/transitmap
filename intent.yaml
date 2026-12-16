@@ -1,5 +1,0 @@
-max-model-len: 2048
-max-num-seqs: 4
-dtype: float32
-enforce-eager: true
-disable-log-requests: true

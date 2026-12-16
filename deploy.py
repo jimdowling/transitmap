@@ -10,11 +10,17 @@ def deploy(project):
     ds = project.get_dataset_api()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / NAME
-        shutil.copytree(
-            ROOT / "app", folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
-        )
-        if not (folder / "event_engine.so").exists():
+        src = ROOT / "app"
+        if (
+            not (src / "event_engine.so").is_file()
+            or not (src / "static/vendor/leaflet.js").is_file()
+        ):
             raise RuntimeError("Run build.sh first")
+        folder.mkdir()
+        for module in src.glob("*.py"):
+            shutil.copy2(module, folder)
+        shutil.copy2(src / "event_engine.so", folder)
+        shutil.copytree(src / "static", folder / "static")
         ds.upload(str(folder), "Resources", overwrite=True)
     apps = project.get_app_api()
     app = apps.get_app(NAME)

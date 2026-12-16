@@ -11,7 +11,7 @@ from event_engine import Engine
 from feeds import BURST, Feeds, reserve
 from google.transit import gtfs_realtime_pb2 as pb
 from history import apply_reports, replay, scheduled
-from journeys import parse_intent, search
+from journeys import parse_intent, search, suggested_lines
 from timetable import PRIMARY, Timetable, active_days, origin, parse
 
 
@@ -366,6 +366,40 @@ def test_overnight_and_directions(timetable):
     assert len(timetable.snapshot(feeds.engine, now + 420)["vehicles"]) == 2
 
 
+def test_suggestions_require_reachable_pickup_stops(timetable):
+    now = origin(date(2026, 12, 16))
+    feeds = SimpleNamespace(table=timetable, engine=Engine(), sl=list)
+    bus = {"line": "4", "mode": "bus"}
+    assert suggested_lines(feeds, 59.3429, 18.0491, now) == [bus]
+    assert suggested_lines(feeds, 59.3429, 18.0491, now + 361) == []
+    assert suggested_lines(feeds, 59.3529, 18.0491, now) == []
+    assert suggested_lines(feeds, 59.4, 18.1, now) == []
+    result = search(feeds, parse_intent("Buss 4", None), 59.4, 18.1, now)
+    assert not result["rows"] and "linje 4 inom 2 km" in result["message"]
+
+
+def test_suggestions_prefer_different_modes(timetable):
+    now = origin(date(2026, 12, 16))
+    routes = [
+        ("bus", "4"),
+        ("bus", "5"),
+        ("bus", "6"),
+        ("metro", "17"),
+        ("train", "40"),
+    ]
+    calls = [
+        timetable.rows.with_columns(
+            mode=pl.lit(mode), line=pl.lit(line), dep=pl.col("dep") + i
+        )
+        for i, (mode, line) in enumerate(routes)
+    ]
+    feeds = SimpleNamespace(
+        table=SimpleNamespace(rows=pl.concat(calls)), engine=Engine()
+    )
+    options = suggested_lines(feeds, 59.3429, 18.0491, now)
+    assert [item["line"] for item in options] == ["4", "17", "40"]
+
+
 def test_late_departure_and_cancellation(timetable):
     now = origin(date(2026, 12, 16)) + 370
     feed = pb.FeedMessage()
@@ -391,6 +425,10 @@ def test_late_departure_and_cancellation(timetable):
     )
     assert len(result["rows"]) == 1
     assert result["rows"][0]["expected"] == now + 50
+    feeds = SimpleNamespace(table=timetable, engine=engine)
+    assert suggested_lines(feeds, 59.3429, 18.0491, now) == [
+        {"line": "4", "mode": "bus"}
+    ]
 
 
 def test_calendar_exception_and_dst():

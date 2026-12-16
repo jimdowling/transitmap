@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from feeds import Feeds
 from history import replay
-from journeys import distance, parse_intent, search
+from journeys import distance, parse_intent, search, suggested_lines
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
@@ -90,9 +90,22 @@ class Point(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
+class SuggestedLine(BaseModel):
+    mode: Literal["bus", "metro", "train", "tram", "ferry"]
+    line: str = Field(min_length=1, max_length=32)
+
+
 class Question(Point):
     text: str = Field(min_length=1, max_length=240)
     direction: str = Field(default="", max_length=120)
+    suggestion: SuggestedLine | None = None
+
+
+@app.post("/api/suggestions")
+def suggestions(point: Point, ui: UILanguage = "sv"):
+    if not feeds.table:
+        raise timetable_error(ui)
+    return suggested_lines(feeds, point.lat, point.lon, int(time.time()))
 
 
 @app.post("/api/near")
@@ -144,7 +157,16 @@ def near(point: Point):
 def ask(q: Question, ui: UILanguage = "sv"):
     if not feeds.table:
         raise timetable_error(ui)
-    intent = parse_intent(q.text, feeds.project, feeds.table, q.lat, q.lon)
+    if q.suggestion:
+        intent = dict(
+            line=q.suggestion.line,
+            mode=q.suggestion.mode,
+            stop="",
+            destination="",
+            parser="Suggestion",
+        )
+    else:
+        intent = parse_intent(q.text, feeds.project, feeds.table, q.lat, q.lon)
     if q.direction:
         intent["direction"] = q.direction
     return dict(

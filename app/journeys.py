@@ -296,6 +296,56 @@ def sl_predictions(feeds, rows):
             break
 
 
+def nearby_area(lat, lon):
+    return pl.col("lat").is_between(lat - 0.022, lat + 0.022) & pl.col(
+        "lon"
+    ).is_between(lon - 0.045, lon + 0.045)
+
+
+def boarding_time(engine, row, now):
+    return engine.departure(
+        row["trip_id"],
+        row["service_date"],
+        row["seq"],
+        row["stop_id"],
+        row["dep"],
+        now,
+    )
+
+
+def suggested_lines(feeds, lat, lon, now):
+    calls = feeds.table.rows.filter(
+        pl.col("pickup")
+        & nearby_area(lat, lon)
+        & pl.col("dep").is_between(now - 3600, now + 90 * 60)
+    )
+    best = {}
+    for row in calls.iter_rows(named=True):
+        key = row["mode"], row["line"]
+        if not row["line"] or row["mode"] not in (
+            "bus",
+            "metro",
+            "train",
+            "tram",
+            "ferry",
+        ):
+            continue
+        meters = round(distance(lat, lon, row["lat"], row["lon"]))
+        if meters > 2000:
+            continue
+        board, expected = boarding_time(feeds.engine, row, now)
+        leaves = expected or row["dep"]
+        walk = math.ceil(meters / 1.3)
+        if board and leaves >= now + walk + 30:
+            best[key] = min(best.get(key, math.inf), leaves + walk)
+    ranked = sorted(best, key=best.get)
+    diverse = {}
+    for mode, line in ranked:
+        diverse.setdefault(mode, (mode, line))
+    choices = list(dict.fromkeys([*diverse.values(), *ranked]))
+    return [{"mode": mode, "line": line} for mode, line in choices[:3]]
+
+
 def search(feeds, intent, lat, lon, now, ui="sv"):
     table = feeds.table
     sv = ui == "sv"
@@ -331,9 +381,7 @@ def search(feeds, intent, lat, lon, now, ui="sv"):
         )
         filt &= pl.col("stop_name").is_in(matches)
     elif not city_ferry:
-        filt &= pl.col("lat").is_between(lat - 0.022, lat + 0.022) & pl.col(
-            "lon"
-        ).is_between(lon - 0.045, lon + 0.045)
+        filt &= nearby_area(lat, lon)
     candidates = table.rows.filter(filt)
     if target:
         arrivals = table.rows
@@ -382,14 +430,7 @@ def search(feeds, intent, lat, lon, now, ui="sv"):
             if not served:
                 continue
             seen.add(key)
-        board, expected = feeds.engine.departure(
-            row["trip_id"],
-            row["service_date"],
-            row["seq"],
-            row["stop_id"],
-            row["dep"],
-            now,
-        )
+        board, expected = boarding_time(feeds.engine, row, now)
         if board:
             rows.append(
                 dict(
@@ -436,6 +477,12 @@ def search(feeds, intent, lat, lon, now, ui="sv"):
                 f"Inga direktavgångar till {dest} som du hinner med de närmaste sex timmarna."
                 if sv
                 else f"No reachable direct departure to {dest} in the next six hours."
+            )
+        elif line and not stop and not dest:
+            message = (
+                f"Inga avgångar på linje {line} inom 2 km som du hinner med de närmaste sex timmarna. Välj en annan linje eller startplats."
+                if sv
+                else f"No reachable departures on line {line} within 2 km in the next six hours. Choose another line or starting point."
             )
         else:
             message = (

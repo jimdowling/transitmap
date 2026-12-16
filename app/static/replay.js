@@ -174,7 +174,7 @@ function setupReplay(){
             map.setView(...liveView,{animate:false});
             if(!$('results').childElementCount){
                 message('');
-                $('examples').style.display='';
+                showSuggestions();
             }
             refresh();
         }
