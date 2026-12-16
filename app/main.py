@@ -95,17 +95,32 @@ class SuggestedLine(BaseModel):
     line: str = Field(min_length=1, max_length=32)
 
 
-class Question(Point):
+class DeparturePoint(Point):
+    origin: str | None = Field(default=None, max_length=120)
+    automatic: bool = False
+
+
+class Question(DeparturePoint):
     text: str = Field(min_length=1, max_length=240)
     direction: str = Field(default="", max_length=120)
     suggestion: SuggestedLine | None = None
 
 
+@app.get("/api/stations")
+def stations(ui: UILanguage = "sv"):
+    table = feeds.table
+    if not table:
+        raise timetable_error(ui)
+    return {"names": table.stop_names, "rail": table.rail_stops}
+
+
 @app.post("/api/suggestions")
-def suggestions(point: Point, ui: UILanguage = "sv"):
+def suggestions(point: DeparturePoint, ui: UILanguage = "sv"):
     if not feeds.table:
         raise timetable_error(ui)
-    return suggested_lines(feeds, point.lat, point.lon, int(time.time()))
+    return suggested_lines(
+        feeds, point.lat, point.lon, int(time.time()), point.origin, point.automatic
+    )
 
 
 @app.post("/api/near")
@@ -161,12 +176,16 @@ def ask(q: Question, ui: UILanguage = "sv"):
         intent = dict(
             line=q.suggestion.line,
             mode=q.suggestion.mode,
-            stop="",
+            stop=(q.origin or "").strip(),
             destination="",
             parser="Suggestion",
         )
     else:
-        intent = parse_intent(q.text, feeds.project, feeds.table, q.lat, q.lon)
+        intent = parse_intent(
+            q.text, feeds.project, feeds.table, q.lat, q.lon, q.origin
+        )
+    if q.automatic and q.origin and intent["stop"] == q.origin:
+        intent["automatic"] = True
     if q.direction:
         intent["direction"] = q.direction
     return dict(

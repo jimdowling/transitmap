@@ -2,7 +2,7 @@
 :root{color:#132f30;font:15px/1.4 Inter,system-ui,sans-serif;--ink:#132f30;--mint:#b9f260;--shadow:0 3px 20px #142f4024,0 1px 3px #142f4014}
 body{margin:0;background:#deebe9}
 header{height:68px;display:flex;align-items:center;gap:22px;padding:0 26px;background:var(--ink);color:white;position:relative}
-.brand,.cap,#locate,nav,form,button,.result,.foot{display:flex;align-items:center}
+.brand,.cap,#locate,nav,.journey-field,button,.result,.foot{display:flex;align-items:center}
 .brand{font-size:23px;font-weight:720;letter-spacing:-1px;gap:11px}
 .city{color:#c5d6d3;border-left:1px solid #ffffff36;padding-left:22px}
 #language{display:grid;place-items:center;min-width:44px;min-height:44px;color:white;font-size:13px;font-weight:600;text-underline-offset:3px}
@@ -45,12 +45,17 @@ button:hover{background:#edf5f2}
 button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #locate{color:#006956;padding:5px}
 #locate svg{width:16px}
-form{padding:5px 5px 5px 12px;border:1px solid #cddbd6;background:#f7faf9;border-radius:14px}
+form{flex:none;padding:0 5px 0 12px;border:1px solid #cddbd6;background:#f7faf9;border-radius:14px}
+.journey-field{min-height:48px}
+.journey-field+.journey-field{border-top:1px solid #d5e3df}
+.journey-field label{width:44px;flex:none;color:#006956;font-size:13px;font-weight:650}
+.journey-field input{width:100%;height:42px}
+.journey-field input::-webkit-calendar-picker-indicator{display:none!important}
 form:focus-within{box-shadow:0 0 0 2px #1c8b7059}
 input{flex:1;outline:none}
 form button{padding:9px}
-#clearQuery{color:#496563;border-radius:50%}
-#clearQuery[hidden]{display:none}
+#clearQuery,#clearFrom{color:#496563;border-radius:50%}
+#clearQuery[hidden],#clearFrom[hidden]{display:none}
 .send,.send:hover,nav button.active,nav button.active:hover{background:var(--ink);color:white}
 #mic{margin-right:3px}
 #mic.recording{background:#c0394e;color:white}
@@ -143,15 +148,17 @@ nav i{width:9px;height:9px;border-radius:50%}
  #locate{min-height:44px}
  #panel.collapsed{padding-bottom:5px}
  .collapsed #departures{display:none}
- #departures{display:flex;flex-direction:column;min-height:0}
+ #departures{display:flex;flex-direction:column;min-height:0;overflow:auto}
  #results{min-height:0;overflow:auto;overscroll-behavior:contain}
+ #results:not(:empty){min-height:68px}
  .options{margin-top:4px}
  #lang{min-height:36px;font-size:14px}
  #message:not(:empty){margin-top:5px}
  .result{gap:9px;min-height:60px}
  .result .foot{font-size:11px}
- form{padding:4px 4px 4px 10px}
- form button{width:44px;height:44px}
+ form{padding:0 4px 0 10px}
+ .journey-field{min-height:50px}
+ form button{width:44px;height:44px;flex:none}
  form svg{width:22px;height:22px}
  #source{display:none}
  .leaflet-control-zoom{display:none}
@@ -178,6 +185,10 @@ nav i{width:9px;height:9px;border-radius:50%}
  #results{min-height:min(62px,100%)}
 }
 @media(max-width:440px){
+ .journey-field{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);grid-template-rows:20px 34px}
+ .journey-field label{align-self:end;font-size:12px}
+ .journey-field input{grid-column:1;grid-row:2;height:32px;padding:0}
+ .journey-field button{grid-row:1/3}
  nav{gap:1px}
  nav button{padding:0 4px;font-size:12px;gap:3px}
  nav i{width:7px;height:7px}

@@ -270,7 +270,84 @@ function focusStop(entry){
 }
 let initialView=true;
 map.once('movestart',()=>{initialView=false;});
-function locationAt(point,label) {
+const fromStation=$('fromStation');
+let automatic=false,autoPoint,stationRequest;
+function departurePoint(){
+    return {lat:origin.lat,lon:origin.lng,origin:fromStation.value.trim(),automatic};
+}
+function stations(){
+    stationRequest??=request('stations').catch(error=>{
+        stationRequest=null;
+        throw error;
+    });
+    return stationRequest;
+}
+async function completeStation(field){
+    const term=field.value.trim().toLocaleLowerCase('sv');
+    const list=$('stations');
+    list.replaceChildren();
+    if(term.length<2)return;
+    try{
+        const {names}=await stations();
+        if(document.activeElement!==field || field.value.trim().toLocaleLowerCase('sv')!==term)return;
+        const prefixes=[],others=[];
+        for(const name of names){
+            const key=name.toLocaleLowerCase('sv');
+            if(key.startsWith(term))prefixes.push(name);
+            else if(others.length<12 && key.includes(term))others.push(name);
+            if(prefixes.length===12)break;
+        }
+        const hits=prefixes.concat(others).slice(0,12);
+        list.replaceChildren(...hits.map(name=>new Option(name,name)));
+    }catch{ /* Free text works without station suggestions. */ }
+}
+for(const field of [fromStation,$('query')]){
+    field.addEventListener('focus',()=>completeStation(field));
+    field.addEventListener('input',()=>completeStation(field));
+}
+function setFrom(value,auto=false){
+    fromStation.value=value;
+    $('clearFrom').hidden=!value;
+    automatic=auto;
+    autoPoint=null;
+    $('examples').replaceChildren();
+    nextSuggestions=0;
+}
+function updateDepartures(){
+    if(question)ask(question.text,'',question.suggestion);
+    else suggestLines();
+}
+async function fillFrom(point){
+    let rail;
+    try{({rail}=await stations());}
+    catch{return;}
+    if(autoPoint!==point || origin!==point)return;
+    let nearest='',distance=Infinity;
+    for(const [name,lat,lon] of rail){
+        const meters=point.distanceTo([lat,lon]);
+        if(meters<distance){nearest=name;distance=meters;}
+    }
+    setFrom(nearest,!!nearest);
+    if(!replaying)updateDepartures();
+}
+fromStation.oninput=()=>{
+    setFrom(fromStation.value);
+    if(question)resetDepartures($('query').value);
+};
+fromStation.onchange=()=>showSuggestions();
+fromStation.onkeydown=e=>{
+    if(e.key==='Enter' && !e.isComposing){
+        e.preventDefault();
+        $('query').focus();
+    }
+};
+$('clearFrom').onclick=()=>{
+    fromStation.value='';
+    fromStation.oninput();
+    showSuggestions();
+    fromStation.focus({preventScroll:true});
+};
+function locationAt(point,label,gps=false) {
     if(replaying)return;
     initialView=false;
     origin=point;
@@ -280,10 +357,11 @@ function locationAt(point,label) {
     $('place').textContent=label+t(' · Ändra på kartan',' · Tap map to change');
     map.setView(point,Math.max(map.getZoom(),initialZoom),{animate:false});
     revealOrigin();
-    $('examples').replaceChildren();
-    nextSuggestions=0;
-    if(question)ask(question.text,'',question.suggestion);
-    else suggestLines();
+    setFrom(automatic?'':fromStation.value);
+    if(gps && !fromStation.value.trim()){
+        autoPoint=point;
+        fillFrom(point);
+    }else updateDepartures();
 }
 map.on('click',e=>locationAt(e.latlng,t('Vid vald plats','Near selected point')));
 async function locate(automatic){
@@ -306,7 +384,7 @@ async function locate(automatic){
     navigator.geolocation.getCurrentPosition(p=>{
         if(!current())return;
         if(!automatic)message('');
-        locationAt(L.latLng(p.coords.latitude,p.coords.longitude),t('Nära dig','Near you'));
+        locationAt(L.latLng(p.coords.latitude,p.coords.longitude),t('Nära dig','Near you'),true);
     },()=>{
         if(!automatic && current())message(t('Kunde inte hitta din position. Välj startpunkt på kartan.','Location unavailable. Tap the map to choose a starting point.'));
     },{timeout:8000});
@@ -491,7 +569,8 @@ async function refresh(){
     let failed=false;
     try{
         snapshot=await request('map');
-        if(!replaying && !$('examples').hidden)showSuggestions();
+        if(autoPoint)fillFrom(autoPoint);
+        else if(!replaying && !$('examples').hidden)showSuggestions();
         if(!observedAt && !snapshot.live)nearby();
         $('status').classList.toggle('live',snapshot.live);
         $('status').textContent=snapshot.live?'GPS · '+ago(snapshot.positions):t('Beräknade positioner','Estimated positions');
@@ -516,12 +595,12 @@ function message(text){
     $('message').textContent=text;
     updateClearButton();
 }
-function resetDepartures(){
+function resetDepartures(text=''){
     expand(true);
     stopLayer.clearLayers();
     boardingStops.clear();
     question=null;
-    $('query').value='';
+    $('query').value=text;
     $('query').setCustomValidity('');
     $('results').replaceChildren();
     message('');
@@ -590,7 +669,7 @@ async function ask(text,direction='',suggestion){
     message(t('Söker avgångar…','Checking departures…'));
     try{
         const res=await request('ask',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({text,lat:origin.lat,lon:origin.lng,direction,suggestion})});
+            body:JSON.stringify({...departurePoint(),text,direction,suggestion})});
         if(id!==pending)return;
         const {mode,line,destination}=res.intent;
         const service=[modes[mode],line].filter(Boolean).join(' ');
@@ -630,12 +709,13 @@ function showSuggestions(){
 }
 async function suggestLines(){
     const point=origin;
+    const start=fromStation.value;
     nextSuggestions=Date.now()+60000;
     const examples=$('examples');
     try{
         const lines=await request('suggestions',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({lat:point.lat,lon:point.lng})});
-        if(point!==origin)return;
+            body:JSON.stringify(departurePoint())});
+        if(point!==origin || start!==fromStation.value)return;
         const buttons=lines.map(line=>{
             const button=node('button',vehicle(line));
             button.onclick=()=>ask(button.textContent,'',line);
@@ -644,7 +724,7 @@ async function suggestLines(){
         examples.replaceChildren(...buttons);
         if(!buttons.length)examples.append(node('small',t('Inga förslag i närheten. Välj en annan startplats på kartan.','No suggestions nearby. Choose another starting point on the map.')));
     }catch{
-        if(point!==origin)return;
+        if(point!==origin || start!==fromStation.value)return;
         nextSuggestions=Date.now()+15000;
         examples.replaceChildren();
     }

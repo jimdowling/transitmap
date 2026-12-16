@@ -114,6 +114,10 @@ def test_intent_gateway(timetable):
     question = "the next metro seventeen"
     answer = '["17","metro","",""]'
     assert parse_intent(question, project)["line"] == "17"
+    question = "Far"
+    answer = '["","","Far","Odenplan"]'
+    parsed = parse_intent(question, project, timetable, origin="Odenplan")
+    assert (parsed["stop"], parsed["destination"]) == ("Odenplan", "Far")
     service.get_workload_llm_client = None
     assert parse_intent("bus four", project)["parser"] == "Local"
 
@@ -317,6 +321,37 @@ def gtfs():
 @pytest.fixture
 def timetable(gtfs):
     return make_timetable(gtfs)
+
+
+def test_rail_origins_only_include_boarding_platforms(gtfs):
+    gtfs["routes"] += "\nm,a,1,17\nt,a,2,40"
+    gtfs["trips"] += "\nm,01,003,Far\nt,01,004,Far"
+    gtfs["stops"] += "\n3,Slussen,59.32,18.07\n4,Stockholm City,59.33,18.06"
+    gtfs["stop_times"] += (
+        "\n003,24:04:00,24:05:00,3,1,0\n003,24:10:00,24:11:00,2,2,1"
+        "\n004,24:04:00,24:05:00,4,1,0\n004,24:10:00,24:11:00,2,2,1"
+    )
+    assert make_timetable(gtfs).rail_stops == [
+        ("Slussen", 59.32, 18.07),
+        ("Stockholm City", 59.33, 18.06),
+    ]
+
+
+def test_departure_fields_and_walk_to_automatic_origin(timetable):
+    now = origin(date(2026, 12, 16))
+    feeds = SimpleNamespace(table=timetable, engine=Engine(), sl=list)
+    intent = parse_intent("Far", None, timetable, origin="odenplan")
+    assert (intent["stop"], intent["destination"]) == ("Odenplan", "Far")
+    assert parse_intent("Far", None, timetable, origin="")["destination"] == "Far"
+    manual = search(feeds, intent, 59.3439, 18.0491, now)
+    automatic = search(feeds, dict(intent, automatic=True), 59.3439, 18.0491, now)
+    assert manual["rows"][0]["walk"] == 0
+    assert automatic["rows"][0]["walk"] > 0
+    assert automatic["rows"][0]["target_name"] == "Far"
+    assert suggested_lines(feeds, 59.4, 18.1, now, "odenplan") == [
+        {"line": "4", "mode": "bus"}
+    ]
+    assert not suggested_lines(feeds, 59.4, 18.1, now, "Odenplan", True)
 
 
 def test_sweden3_train_with_stop_headsign(gtfs):

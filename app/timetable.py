@@ -230,6 +230,15 @@ class Timetable:
             "stop_id"
         )
         self.stop_names = sorted(self.stops["stop_name"].unique())
+        self.rail_stops = (
+            self.rows.lazy()
+            .filter(pl.col("pickup") & pl.col("mode").is_in(["metro", "train"]))
+            .select("stop_name", "lat", "lon")
+            .unique()
+            .sort("stop_name", "lat", "lon")
+            .collect()
+            .rows()
+        )
         self.stop_list = "|".join(self.stop_names)
         self.trips = {
             (r[0], r[1]): r[2:]
