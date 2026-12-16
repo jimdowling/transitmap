@@ -9,7 +9,9 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 - In **Till**, type a destination such as “Slussen”, a line number or a question. Both fields suggest stop names after two characters. Try “När går fyran?” and choose a direction, or “Buss 4 mot Radiohuset”. Choosing **Svenska** or **English** in the language menu opens the app in that language and sets the microphone language to match. **Auto (tal)** detects speech while keeping the current interface language. The input meter should move while you speak. Check browser permissions and the microphone input if it stays empty. You can edit the transcript.
 - Type a line number in **Linje** to show only that line on the live map. The filter matches the full number, including any letter suffix, and works with the vehicle type buttons. Press Enter or tap **Visa på kartan** to fit the matching vehicles in view. Clear with **×** or Escape.
 - The map opens with the [OpenFreeMap Liberty street map](https://openfreemap.org/quick_start/). Select **Flygbild** on the right for Lantmäteriet aerial photos, then **Karta** to return to Liberty. The switch works in both live view and history at zoom 13 and above. **Förhandsvisning** means that only lower-resolution previews are available. The street map remains available outside aerial coverage or if the imagery fails to load.
-- Tap the map to position the blue dot, then open **★ Favoriter** and choose **Spara den blå punkten**. You can also right-click a map point or choose **Spara som favorit** in a stop's menu. Name the place and select **Spara**. The browser stores your favorites locally on this device. The nearest boarding stop is chosen using straight-line distance.
+- Tap the map to position the blue dot, then open **★ Favoriter** and choose **Spara den blå punkten**. You can also right-click a map point or choose **Spara som favorit** in a stop's menu. Name the place and select **Spara**. The nearest boarding stop is chosen using straight-line distance.
+- On Hopsworks, favorites follow your signed-in account. If you have older pins in this browser, choose **Importera favoriter från den här webbläsaren** to move them into your list. A saved pin within five meters takes precedence.
+- Local runs share one list in `data/favorites.json`, excluded from Git. On Hopsworks the single app worker stores all lists in `Resources/transitmap-data/favorites.json` outside the code directory so upgrades preserve them. The app uses signed Hopsworks identities to separate lists. Anyone with direct read access to that project file can see all lists.
 - Tap a star pin or a saved name to set **Från** to its closest stop. The blue dot moves to the saved location, and the walk to the stop counts towards departure times. Select **Till** beside a favorite to search for its stop as the destination. Use the pencil to rename or remove a place.
 - The blue dot marks your starting point. A green **Kliv på här** pin marks the boarding stop for the first departure. Match each map pin's letter to the letter beside the stop name in the results. Tap a pin to find its departures or tap a departure to see your starting point and that stop together. When asked for a direction, choose one first.
 - On a phone, tap **Sök avgång** to collapse or reopen the panel. Scroll through departures inside the panel and select a stop to center the map.
@@ -47,7 +49,7 @@ On the live map, zoom in until the stop dots appear. Right-click a stop, boardin
 Use Linux with the architecture and libc of the app container, Python 3.12, Rust stable, Node.js 22, npm and unzip. Run from this repository.
 
 ```sh
-python -m pip install maturin pytest gtfs-realtime-bindings requests PyMySQL polars 'rasterio>=1.4.4,<2' 'Pillow>=11'
+python -m pip install maturin pytest 'fastapi>=0.115' gtfs-realtime-bindings requests PyMySQL polars 'rasterio>=1.4.4,<2' 'Pillow>=11'
 bash build.sh
 cargo test --locked
 node --check app/static/map.js

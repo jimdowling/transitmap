@@ -114,23 +114,38 @@ test('imagery service failure leaves the street map usable',async t=>{
     assert.equal($('mapNote').textContent,'Could not load aerial imagery.');
 });
 
+function favoriteStore(){
+    let state={revision:0,places:[]};
+    return body=>{
+        if(body){
+            assert.equal(body.revision,state.revision);
+            state={revision:state.revision+1,places:body.places};
+        }
+        return structuredClone(state);
+    };
+}
+
+function enableDialog(w){
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+    w.confirm=()=>true;
+}
+
 test('favorite pins persist, fill From with the nearest boarding stop and can be edited',async t=>{
     const calls=[];
-    function favoritesPage(saved){
+    const store=favoriteStore();
+    function favoritesPage(){
         return page(t,'sv',(url,body)=>{
+            if(url==='/api/favorites')return store(body);
             if(url==='/api/boarding-stops')return [
                 ['Odenplan',59.3429,18.0491],['Slussen',59.32,18.07],['Busstorget',59.3202,18.072]
             ];
             if(url==='/api/suggestions')calls.push(body);
             return [];
-        },w=>{
-            if(saved)w.localStorage.setItem(...saved);
-            w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
-            w.HTMLDialogElement.prototype.close=function(){this.open=false;};
-            w.confirm=()=>true;
-        },read('favorites.js'));
+        },enableDialog,read('favorites.js'));
     }
     const {w,$}=favoritesPage();
+    await settle();
     w.mapForTest.fire('click',{latlng:w.L.latLng(59.3201,18.072)});
     $('favorites').click();
     $('addFavorite').click();
@@ -138,9 +153,11 @@ test('favorite pins persist, fill From with the nearest boarding stop and can be
     assert.match($('favoriteStop').textContent,/Busstorget/);
     $('favoriteName').value='Hem';
     $('saveFavorite').click();
+    await settle();
     assert.equal($('favoriteDialog').open,false);
-    const key=w.localStorage.key(0);
-    const saved=favoritesPage([key,w.localStorage.getItem(key)]);
+    assert.equal(w.localStorage.length,0);
+    const saved=favoritesPage();
+    await settle();
     const field=saved.$;
     const pin=saved.w.document.querySelector('.favorite-pin');
     assert.match(pin.title,/Hem/);
@@ -154,6 +171,7 @@ test('favorite pins persist, fill From with the nearest boarding stop and can be
     field('favoriteList').querySelector('button:last-child').click();
     field('favoriteName').value='Jobbet';
     field('saveFavorite').click();
+    await settle();
     assert.match(field('favoriteList').textContent,/Jobbet/);
     field('clearFrom').click();
     field('favorites').click();
@@ -162,23 +180,54 @@ test('favorite pins persist, fill From with the nearest boarding stop and can be
     field('favorites').click();
     field('favoriteList').querySelector('button:last-child').click();
     field('removeFavorite').click();
+    await settle();
     assert.equal(saved.w.document.querySelector('.favorite-pin'),null);
-    assert.deepEqual(JSON.parse(saved.w.localStorage.getItem(key)),[]);
+    assert.deepEqual(store(),{revision:3,places:[]});
+});
+
+test('browser favorites are imported only on request and preserved if saving fails',async t=>{
+    const key='transitmap.favorites.v1:/';
+    const pin={name:'Hem',stop:'Slussen',lat:59.32,lon:18.07,meters:0};
+    const store=favoriteStore();
+    let offline=true;
+    const {w,$}=page(t,'sv',(url,body)=>{
+        if(url!=='/api/favorites')return [];
+        if(body && offline)throw new Error('offline');
+        return store(body);
+    },w=>{
+        enableDialog(w);
+        w.localStorage.setItem(key,JSON.stringify([pin,pin]));
+    },read('favorites.js'));
+    $('favorites').click();
+    await settle();
+    assert.equal(store().revision,0);
+    assert.equal($('importFavorites').hidden,false);
+    $('importFavorites').click();
+    await settle();
+    assert.match($('favoriteWarning').textContent,/Kunde inte spara/);
+    assert.ok(w.localStorage.getItem(key));
+    offline=false;
+    $('importFavorites').click();
+    await settle();
+    assert.deepEqual(store().places,[pin]);
+    assert.equal(w.localStorage.getItem(key),null);
+    assert.equal($('importFavorites').hidden,true);
 });
 
 test('a favorite saved from a stop sends its stop name as the destination',async t=>{
     const calls=[];
+    const store=favoriteStore();
     const {w,$}=page(t,'en',(url,body)=>{
+        if(url==='/api/favorites')return store(body);
         if(url==='/api/ask')calls.push(body);
         return {intent:{},message:'OK',rows:[]};
-    },w=>{
-        w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
-        w.HTMLDialogElement.prototype.close=function(){this.open=false;};
-    },read('favorites.js'));
+    },enableDialog,read('favorites.js'));
+    await settle();
     w.mapForTest.fire('saveFavorite',{station:{stop_name:'Slussen',lat:59.32,lon:18.07}});
     assert.equal($('favoriteName').value,'Slussen');
     $('favoriteName').value='Work';
     $('saveFavorite').click();
+    await settle();
     $('favorites').click();
     $('favoriteList').querySelector('[aria-label="To Work"]').click();
     await settle();

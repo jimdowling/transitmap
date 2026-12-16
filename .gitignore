@@ -171,3 +171,5 @@ landmateriet.txt
 !/landmateriet/stockholm.json
 *.tif
 *.part
+/data/favorites.json
+/data/.favorites-*

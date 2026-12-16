@@ -42,7 +42,7 @@ def deploy(project):
         ds.upload(str(folder), "Resources", overwrite=True)
     apps = project.get_app_api()
     app = apps.get_app(NAME)
-    if app is None:
+    if app is None or not app.sign_identity:
         app = apps.create_app(
             name=NAME,
             app_kind="CUSTOM",
@@ -53,6 +53,8 @@ def deploy(project):
             memory=8192,
             cores=4,
             db_access=True,
+            sign_identity=True,
+            overwrite=app is not None,
             idle_scale_to_zero=False,
             readiness_probe_path="/health",
         )

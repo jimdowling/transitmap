@@ -5,16 +5,17 @@ function setupFavorites(){
     const dialog=$('favoriteDialog'),picker=$('favoritePicker'),editor=$('favoriteEditor');
     const list=$('favoriteList'),name=$('favoriteName'),warning=$('favoriteWarning');
     const pins=L.layerGroup().addTo(map);
-    let places=[],draft,original,boarding;
+    const migrate=$('importFavorites');
+    let places=[],draft,original,boarding,revision=null,saving=false,sequence=0;
+    let legacy=[];
     try{
         const saved=JSON.parse(localStorage.getItem(key)||'[]');
-        places=saved.filter(p=>p && typeof p.name==='string' && p.name.trim() &&
+        legacy=saved.filter(p=>p && typeof p.name==='string' && p.name.trim() &&
             Number.isFinite(p.lat) && Math.abs(p.lat)<=90 &&
             Number.isFinite(p.lon) && Math.abs(p.lon)<=180 &&
             typeof p.stop==='string' && Number.isFinite(p.meters));
-    }catch{
-        warning.textContent=t('Kunde inte läsa sparade platser.','Could not read saved places.');
-    }
+    }catch{}
+    migrate.hidden=!legacy.length;
     const point=p=>L.latLng(p.lat,p.lon);
     const description=p=>p.stop+' · '+p.meters+' m';
     function choose(place,destination=false){
@@ -53,23 +54,51 @@ function setupFavorites(){
         }
         $('favorites').classList.toggle('has-places',places.length>0);
     }
-    function save(next){
-        try{
-            localStorage.setItem(key,JSON.stringify(next));
-        }catch{
-            warning.textContent=t('Webbläsaren kunde inte spara ändringen.','The browser could not save the change.');
-            return;
-        }
-        places=next;
+    function apply(state){
+        revision=state.revision;
+        places=state.places;
+        warning.textContent='';
         render();
-        dialog.close();
+    }
+    async function load(){
+        if(saving || (dialog.open && !editor.hidden))return;
+        const id=++sequence;
+        try{
+            const state=await request('favorites');
+            if(id===sequence && (!dialog.open || editor.hidden))apply(state);
+        }catch{
+            if(id===sequence)warning.textContent=t('Kunde inte hämta favoriter.','Could not load favorites.');
+        }
+    }
+    async function save(next){
+        if(saving || revision===null)return false;
+        saving=true;
+        sequence++;
+        try{
+            apply(await request('favorites',{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({revision,places:next})}));
+            dialog.close();
+            return true;
+        }catch{
+            warning.textContent=t('Kunde inte spara. Öppna Favoriter igen och försök på nytt.',
+                'Could not save. Reopen Favorites and try again.');
+            return false;
+        }finally{
+            saving=false;
+        }
     }
     function showPicker(){
         editor.hidden=true;
         picker.hidden=false;
         if(!dialog.open)dialog.showModal();
+        return load();
     }
     async function openEditor(position,place,station=''){
+        if(saving)return;
+        if(revision===null){
+            await showPicker();
+            if(revision===null || !dialog.open)return;
+        }
         original=place||places.find(p=>point(p).distanceTo(position)<5);
         const entry=original?{...original}:{lat:position.lat,lon:position.lng,stop:station,meters:0};
         draft=entry;
@@ -107,6 +136,17 @@ function setupFavorites(){
         }
     }
     $('favorites').onclick=showPicker;
+    migrate.onclick=async()=>{
+        if(revision===null || saving)return;
+        const merged=[...places];
+        for(const pin of legacy){
+            if(!merged.some(p=>point(p).distanceTo(point(pin))<5))merged.push(pin);
+        }
+        if(await save(merged)){
+            migrate.hidden=true;
+            try{localStorage.removeItem(key);}catch{}
+        }
+    };
     $('closeFavorites').onclick=()=>dialog.close();
     $('cancelFavorite').onclick=showPicker;
     $('addFavorite').onclick=()=>openEditor(origin);
@@ -129,7 +169,8 @@ function setupFavorites(){
     map.on('contextmenu',e=>{
         if(!replaying && !e.propagatedFrom)openEditor(e.latlng);
     });
-    render();
+    window.addEventListener('focus',load);
+    load();
 }
 
 setupFavorites();

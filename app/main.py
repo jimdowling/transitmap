@@ -12,6 +12,7 @@ import voice
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from favorites import router as favorites_router
 from feeds import Feeds
 from departures import TTL
 from history import replay
@@ -22,6 +23,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from timetable import TZ
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(favorites_router)
 app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=3)
 static = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")
