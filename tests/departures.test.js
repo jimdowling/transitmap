@@ -70,14 +70,26 @@ for(const lang of ['sv','en']){
     });
 }
 
-test('aerial view opens by default and switches to Liberty and back',async t=>{
+test('Liberty opens by default and only requests aerial imagery on demand',async t=>{
     let style;
+    let imageryRequests=0;
     const {w,$}=page(t,'sv',()=>[],w=>{
         w.L.maplibreGL=options=>({addTo(){style=options.style;}});
+        const fetch=w.fetch;
+        w.fetch=(url,options)=>{
+            if(url.pathname==='/api/imagery')imageryRequests++;
+            return fetch(url,options);
+        };
     });
     await settle();
     const button=$('switchMap');
     assert.equal(style,'https://tiles.openfreemap.org/styles/liberty');
+    assert.equal(imageryRequests,0);
+    assert.equal(button.getAttribute('aria-pressed'),'false');
+    assert.equal(button.textContent.trim(),'Flygbild');
+    button.click();
+    await settle();
+    assert.equal(imageryRequests,1);
     assert.equal(button.getAttribute('aria-pressed'),'true');
     assert.equal(button.textContent.trim(),'Karta');
     button.click();
@@ -94,6 +106,7 @@ test('imagery service failure leaves the street map usable',async t=>{
     const { $ }=page(t,'en',()=>[],w=>{
         w.fetch=async()=>{throw new Error('unavailable');};
     });
+    $('switchMap').click();
     await settle();
     assert.equal($('switchMap').getAttribute('aria-pressed'),'false');
     assert.equal($('switchMap').disabled,false);

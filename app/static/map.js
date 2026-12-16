@@ -101,7 +101,8 @@ function setupBasemap(){
         layer.addTo(map);
     }
     map.on('moveend',()=>{if(layer)coverage();});
-    async function aerial(){
+    button.onclick=async()=>{
+        if(layer)return streets();
         if(!coverage())return;
         button.disabled=true;
         button.setAttribute('aria-busy','true');
@@ -114,9 +115,7 @@ function setupBasemap(){
             button.disabled=false;
             button.removeAttribute('aria-busy');
         }
-    }
-    button.onclick=()=>layer?streets():aerial();
-    aerial();
+    };
 }
 let origin = map.getCenter(), mode = 'all', snapshot, question, recorder, pending=0;
 let replaying=false;
