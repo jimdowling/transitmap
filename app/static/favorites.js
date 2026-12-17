@@ -6,7 +6,7 @@ function setupFavorites(){
     const list=$('favoriteList'),name=$('favoriteName'),warning=$('favoriteWarning');
     const pins=L.layerGroup().addTo(map);
     const migrate=$('importFavorites');
-    let places=[],draft,original,boarding,revision=null,saving=false,sequence=0;
+    let places=[],draft,original,revision=null,saving=false,sequence=0;
     let legacy=[];
     try{
         const saved=JSON.parse(localStorage.getItem(key)||'[]');
@@ -57,6 +57,7 @@ function setupFavorites(){
     function apply(state){
         revision=state.revision;
         places=state.places;
+        setFavoriteStops(places);
         warning.textContent='';
         render();
     }
@@ -116,8 +117,7 @@ function setupFavorites(){
         name.select();
         if(entry.stop)return;
         try{
-            boarding??=request('boarding-stops').catch(error=>{boarding=null;throw error;});
-            const stops=await boarding;
+            const stops=await boardingLocations();
             if(draft!==entry)return;
             let nearest=Infinity;
             for(const [stop,lat,lon] of stops){

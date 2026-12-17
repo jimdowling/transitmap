@@ -127,6 +127,7 @@ def test_intent_gateway(timetable):
     answer = '["","","Far","Odenplan"]'
     parsed = parse_intent(question, project, timetable, origin="Odenplan")
     assert (parsed["stop"], parsed["destination"]) == ("Odenplan", "Far")
+    assert parsed["parser"] == "Local"
     service.get_workload_llm_client = None
     assert parse_intent("bus four", project)["parser"] == "Local"
 

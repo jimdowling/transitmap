@@ -33,6 +33,7 @@ $('lang').onchange=()=>{
 $('query').oninvalid=e=>e.target.setCustomValidity(t('Skriv en fråga om en avgång.','Enter a departure question.'));
 $('query').oninput=()=>{
     $('query').setCustomValidity('');
+    clearJourneyLink();
     updateClearButton();
 };
 const colors = {bus:'#deac14', metro:'#132f30', train:'#703cbc', tram:'#a5500e', ferry:'#008781'};
@@ -282,7 +283,7 @@ function focusStop(entry){
 let initialView=true;
 map.once('movestart',()=>{initialView=false;});
 const fromStation=$('fromStation');
-let automatic=false,autoPoint,stationRequest;
+let automatic=false,autoPoint,stationRequest,boardingRequest;
 function departurePoint(){
     return {lat:origin.lat,lon:origin.lng,origin:fromStation.value.trim(),automatic};
 }
@@ -293,8 +294,16 @@ function stations(){
     });
     return stationRequest;
 }
+function boardingLocations(){
+    boardingRequest??=request('boarding-stops').catch(error=>{
+        boardingRequest=null;
+        throw error;
+    });
+    return boardingRequest;
+}
 const stopList=$('stations');
-let editing,highlight=-1,stopIndex,editId=0;
+let editing,highlight=-1,stopIndex,editId=0,favoriteIndex=[];
+const choices=[];
 function closeStops(){
     if(!editing)return;
     editing.setAttribute('aria-expanded','false');
@@ -302,6 +311,7 @@ function closeStops(){
     editing=null;
     editId++;
     highlight=-1;
+    choices.length=0;
     stopList.hidden=true;
     stopList.replaceChildren();
 }
@@ -327,21 +337,65 @@ if(window.ResizeObserver)new ResizeObserver(positionStops).observe($('panel'));
 function stationKey(text){
     return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/-/g,' ');
 }
-function chooseStation(name,keyboard=false){
+function setFavoriteStops(places){
+    favoriteIndex=places.map(place=>({name:place.name,key:stationKey(place.name),place}));
+    if(editing)completeStation(editing);
+}
+function chooseStation({name,place},keyboard=false){
     const field=editing;
     closeStops();
-    field.value=name;
-    field.oninput();
-    if(field===fromStation)showSuggestions();
+    if(place && field===fromStation){
+        locationAt(L.latLng(place.lat,place.lon),place.name,false,place.stop);
+    }else{
+        field.value=place?place.stop:name;
+        field.oninput();
+        if(field===fromStation)showSuggestions();
+    }
     if(!keyboard)field.blur();
     else if(field===fromStation)$('query').focus();
 }
 stopList.onmousedown=e=>e.preventDefault();
+function appendMatches(entries,term){
+    const prefixes=[],others=[];
+    const limit=12-choices.length;
+    for(const entry of entries){
+        const index=entry.key.indexOf(term);
+        if(index===0)prefixes.push({entry,index});
+        else if(index>0 && others.length<limit)others.push({entry,index});
+        if(prefixes.length===limit)break;
+    }
+    const hits=prefixes.concat(others).slice(0,limit);
+    if(!hits.length)return;
+    const first=hits[0].entry;
+    if(!choices.length && hits.length===1 && !first.place && first.name===editing.value)return;
+    for(const {entry,index} of hits){
+        const {name,place}=entry;
+        const option=node('div',name.slice(0,index));
+        const end=index+term.length;
+        option.append(node('strong',name.slice(index,end)),name.slice(end));
+        if(place){
+            option.prepend(node('span','★ ','favorite-star'));
+            option.append(node('small',place.stop+' · '+place.meters+' m'));
+            option.setAttribute('aria-label',t('Favorit','Favorite')+' '+name+', '+place.stop+', '+place.meters+' m');
+        }
+        option.id='station-'+stopList.childElementCount;
+        option.setAttribute('role','option');
+        option.onclick=()=>chooseStation(entry);
+        choices.push(entry);
+        stopList.append(option);
+    }
+    editing.setAttribute('aria-expanded','true');
+    stopList.hidden=false;
+    positionStops();
+}
 async function completeStation(field){
     closeStops();
     const term=stationKey(field.value.trim());
-    if(term.length<2 || document.activeElement!==field)return;
+    if(!term || document.activeElement!==field)return;
     editing=field;
+    stopList.scrollTop=0;
+    appendMatches(favoriteIndex,term);
+    if(term.length<2 || choices.length===12)return;
     if(!stopIndex){
         const id=editId;
         let data;
@@ -350,28 +404,7 @@ async function completeStation(field){
         stopIndex??=data.names.map(name=>({name,key:stationKey(name)}));
         if(id!==editId || stationKey(field.value.trim())!==term)return;
     }
-    const prefixes=[],others=[];
-    for(const {name,key} of stopIndex){
-        const index=key.indexOf(term);
-        if(index===0)prefixes.push({name,index});
-        else if(index>0 && others.length<12)others.push({name,index});
-        if(prefixes.length===12)break;
-    }
-    const hits=prefixes.concat(others).slice(0,12);
-    if(!hits.length || hits.length===1 && hits[0].name===field.value)return;
-    for(const {name,index} of hits){
-        const option=node('div',name.slice(0,index));
-        const end=index+term.length;
-        option.append(node('strong',name.slice(index,end)),name.slice(end));
-        option.id='station-'+stopList.childElementCount;
-        option.setAttribute('role','option');
-        option.onclick=()=>chooseStation(name);
-        stopList.append(option);
-    }
-    field.setAttribute('aria-expanded','true');
-    stopList.hidden=false;
-    stopList.scrollTop=0;
-    positionStops();
+    appendMatches(stopIndex,term);
 }
 for(const field of [fromStation,$('query')]){
     field.addEventListener('input',()=>completeStation(field));
@@ -393,7 +426,7 @@ for(const field of [fromStation,$('query')]){
             field.setAttribute('aria-activedescendant',active.id);
             active.scrollIntoView?.({block:'nearest'});
         }else if(e.key==='Enter' && highlight>=0){
-            chooseStation(stopList.children[highlight].textContent,true);
+            chooseStation(choices[highlight],true);
         }else if(e.key==='Enter' && field===fromStation){
             $('query').focus();
         }else if(e.key==='Escape' && field===$('query')){
@@ -439,8 +472,7 @@ $('clearFrom').onclick=()=>{
     showSuggestions();
     fromStation.focus({preventScroll:true});
 };
-function locationAt(point,label,gps=false,station='') {
-    if(replaying)return;
+function moveOrigin(point,label){
     initialView=false;
     origin=point;
     observed=[];
@@ -449,6 +481,10 @@ function locationAt(point,label,gps=false,station='') {
     $('place').textContent=label+t(' · Ändra på kartan',' · Tap map to change');
     map.setView(point,Math.max(map.getZoom(),initialZoom),{animate:false});
     revealOrigin();
+}
+function locationAt(point,label,gps=false,station='') {
+    if(replaying)return;
+    moveOrigin(point,label);
     setFrom(station || (automatic?'':fromStation.value),!!station);
     if(gps && !fromStation.value.trim()){
         autoPoint=point;
@@ -690,7 +726,79 @@ function message(text){
     $('message').textContent=text;
     updateClearButton();
 }
+const journeyLink=$('journeyLink'),journeyDialog=$('journeyDialog');
+const pageTitle=document.title;
+function setJourneyLink(from,to){
+    const url=new URL(location.pathname,location.origin);
+    if(ui==='en')url.searchParams.set('lang','en');
+    if(from && to){
+        url.searchParams.set('from',from);
+        url.searchParams.set('to',to);
+    }
+    if(location.href!==url.href)window.history.replaceState(null,'',url);
+    url.searchParams.set('lang',otherLanguage.searchParams.get('lang'));
+    languageLink.href=url.href;
+    $('saveJourney').hidden=!from;
+    document.title=from?from+' → '+to+' · Transitmap':pageTitle;
+    journeyLink.textContent=from?from+' → '+to:'';
+    journeyLink.href=location.href;
+}
+function clearJourneyLink(){
+    if(!$('saveJourney').hidden || new URLSearchParams(location.search).has('from'))setJourneyLink();
+}
+$('saveJourney').onclick=()=>{
+    $('copyStatus').textContent='';
+    $('manualCopy').hidden=true;
+    $('shareJourney').hidden=!navigator.share;
+    journeyDialog.showModal();
+};
+$('closeJourney').onclick=()=>journeyDialog.close();
+$('copyJourney').onclick=async()=>{
+    try{
+        await navigator.clipboard.writeText(journeyLink.href);
+        $('copyStatus').textContent=t('Länken har kopierats.','Link copied.');
+    }catch{
+        const field=$('manualCopy');
+        field.value=journeyLink.href;
+        field.hidden=false;
+        field.focus();
+        field.select();
+        $('copyStatus').textContent=t('Kopiera den markerade länken.','Copy the selected link.');
+    }
+};
+$('shareJourney').onclick=async()=>{
+    try{
+        await navigator.share({title:document.title,url:journeyLink.href});
+    }catch(error){
+        if(error.name!=='AbortError')$('copyJourney').click();
+    }
+};
+async function openJourney(){
+    const search=location.search;
+    const params=new URLSearchParams(search);
+    const from=params.get('from'),to=params.get('to');
+    if(!from || !to)return locate(true);
+    const id=pending;
+    const current=()=>id===pending && !replaying && !fromStation.value && !$('query').value && location.search===search;
+    message(t('Öppnar resan…','Opening journey…'));
+    try{
+        const [{names},points]=await Promise.all([stations(),boardingLocations()]);
+        if(!current())return;
+        if(!names.includes(from) || !names.includes(to)){
+            clearJourneyLink();
+            message(t('En hållplats i länken saknas. Välj en ny resa.','A stop in this link is unavailable. Choose a new journey.'));
+            return;
+        }
+        const start=points.find(([name])=>name===from);
+        if(start)moveOrigin(L.latLng(start[1],start[2]),from);
+        setFrom(from);
+        ask(to);
+    }catch(error){
+        if(current())message(error.message);
+    }
+}
 function resetDepartures(text=''){
+    clearJourneyLink();
     expand(true);
     stopLayer.clearLayers();
     boardingStops.clear();
@@ -799,6 +907,7 @@ async function ask(text,direction='',suggestion){
         const res=await request('ask',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({...departurePoint(),text,direction,suggestion})});
         if(id!==pending)return;
+        if(res.route && $('query').value===text)setJourneyLink(res.route.from,res.route.to);
         if(res.changes){
             message(res.message);
             showConnection(res.rows);
@@ -978,7 +1087,7 @@ $('mic').onclick=async()=>{
 };
 function tick(){$('clock').textContent=clock(Date.now()/1000);}
 tick();
-locate(true);
+openJourney();
 refresh();
 setInterval(tick,10000);
 setInterval(nearby,45000);

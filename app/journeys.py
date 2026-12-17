@@ -55,6 +55,19 @@ def nearby_names(table, lat, lon):
 
 
 def parse_intent(text, project, table=None, lat=None, lon=None, origin=None):
+    if (
+        table is not None
+        and origin
+        and origin.strip() in table.stop_names
+        and text.strip() in table.stop_names
+    ):
+        return dict(
+            stop=origin.strip(),
+            destination=text.strip(),
+            mode="",
+            line="",
+            parser="Local",
+        )
     local = local_intent(text)
     if origin is not None:
         if not any(local[k] for k in ("line", "mode", "stop", "destination")):

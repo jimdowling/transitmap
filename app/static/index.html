@@ -88,6 +88,10 @@
     </form>
     <div class="options">
       <span id="place" data-en="Near Odenplan · Tap map to change">Vid Odenplan · Ändra på kartan</span>
+      <button id="saveJourney" hidden aria-haspopup="dialog" aria-controls="journeyDialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+        <span data-en="Save link">Spara länk</span>
+      </button>
       <select id="lang" aria-label="Språk för app och tal" title="Språk för app och tal" data-en-label="App and speech language" data-en-title="App and speech language">
         <option value="sv" lang="sv" selected>Svenska</option>
         <option value="en" lang="en">English</option>
@@ -162,12 +166,29 @@
     </section>
   </section>
   <div id="source"></div>
-  <div id="stations" role="listbox" aria-label="Hållplatser" data-en-label="Stops" hidden></div>
+  <div id="stations" role="listbox" aria-label="Favoriter och hållplatser" data-en-label="Favorites and stops" hidden></div>
   <div id="stopMenu" popover="manual" role="dialog" aria-labelledby="menuStation">
     <strong id="menuStation"></strong>
     <button id="delayHistory" data-en="Historical delays">Historiska förseningar</button>
     <button id="saveStop" data-en="★ Save as favorite">★ Spara som favorit</button>
   </div>
+  <dialog id="journeyDialog" aria-labelledby="journeyTitle">
+    <div class="favorite-head">
+      <strong id="journeyTitle" data-en="Save journey link">Spara reslänk</strong>
+      <button id="closeJourney" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
+    </div>
+    <a id="journeyLink"></a>
+    <p data-en="The link saves only the two stops. Open it for current departures.">Länken sparar bara de två hållplatserna. Öppna den för att se aktuella avgångar.</p>
+    <div class="journey-actions">
+      <button id="copyJourney" data-en="Copy link">Kopiera länk</button>
+      <button id="shareJourney" data-en="Share" hidden>Dela</button>
+    </div>
+    <small id="copyStatus" role="status"></small>
+    <input id="manualCopy" readonly hidden aria-label="Reslänk" data-en-label="Journey link">
+    <p><b data-en="Save to your home screen">Spara på hemskärmen</b></p>
+    <p><b>iPhone</b> · <span data-en="In Safari, tap Share → Add to Home Screen.">I Safari, tryck på Dela → Lägg till på hemskärmen.</span></p>
+    <p><b>Android</b> · <span data-en="In Chrome, tap ⋮ → Add to Home screen → Create shortcut.">I Chrome, tryck på ⋮ → Lägg till på startskärmen → Skapa genväg.</span></p>
+  </dialog>
   <dialog id="favoriteDialog" aria-labelledby="favoriteTitle">
     <div class="favorite-head">
       <strong id="favoriteTitle" data-en="Favorites">Favoriter</strong>

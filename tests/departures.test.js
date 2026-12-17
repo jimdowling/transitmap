@@ -7,8 +7,8 @@ const {JSDOM}=require('jsdom');
 const read=file=>fs.readFileSync(path.join(__dirname,'../app/static',file),'utf8');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
-function page(t,lang,handle,configure=()=>{},extra=''){
-    const dom=new JSDOM(read('index.html'),{url:'https://example.test/?lang='+lang,runScripts:'outside-only'});
+function page(t,lang,handle,configure=()=>{},extra='',url='https://example.test/?lang='+lang){
+    const dom=new JSDOM(read('index.html'),{url,runScripts:'outside-only'});
     const w=dom.window;
     t.after(()=>w.close());
     w.eval(read('vendor/leaflet.js'));
@@ -340,6 +340,67 @@ test('filter both fields locally and select a station by keyboard or click',asyn
     assert.equal(reads,1);
 });
 
+test('both fields suggest saved places first and route using the stops and saved origin',async t=>{
+    const calls=[];
+    const places=[
+        {name:'Åsen',stop:'Slussen',lat:59.3202,lon:18.072,meters:35},
+        {name:'Jobbet',stop:'Odenplan',lat:59.341,lon:18.05,meters:12}
+    ];
+    const {w,$}=page(t,'sv',(url,body)=>{
+        if(url==='/api/favorites')return {revision:1,places};
+        if(url==='/api/stations')return {names:['Åsen','Åsenvägen']};
+        if(url==='/api/ask'){
+            calls.push(body);
+            return {intent:{},rows:[],message:'OK'};
+        }
+        return [];
+    },enableDialog,read('favorites.js'));
+    await settle();
+    const from=$('fromStation'),to=$('query'),list=$('stations');
+    from.focus();
+    from.value='as';
+    from.dispatchEvent(new w.Event('input'));
+    await settle();
+    assert.equal(list.childElementCount,3);
+    assert.equal(list.firstChild.textContent,'★ ÅsenSlussen · 35 m');
+    assert.equal(list.firstChild.querySelector('strong').textContent,'Ås');
+    assert.equal(list.children[1].textContent,'Åsen');
+    for(const key of ['ArrowDown','Enter'])from.dispatchEvent(new w.KeyboardEvent('keydown',{key}));
+    assert.equal(from.value,'Slussen');
+    assert.match($('place').textContent,/Åsen/);
+    assert.equal(w.document.activeElement,to);
+    to.value='Jobbet';
+    to.dispatchEvent(new w.Event('input'));
+    list.firstChild.click();
+    assert.equal(to.value,'Odenplan');
+    assert.equal(from.value,'Slussen');
+    assert.ok(list.hidden);
+    w.document.querySelector('form').requestSubmit();
+    await settle();
+    assert.deepEqual(calls,[{lat:59.3202,lon:18.072,automatic:true,origin:'Slussen',text:'Odenplan',direction:''}]);
+});
+
+test('late favorites update the active field and remain usable while stations load',async t=>{
+    const favorites=Promise.withResolvers(),stops=Promise.withResolvers();
+    const {w,$}=page(t,'en',url=>{
+        if(url==='/api/favorites')return favorites.promise;
+        if(url==='/api/stations')return stops.promise;
+        return [];
+    },enableDialog,read('favorites.js'));
+    const to=$('query'),list=$('stations');
+    to.focus();
+    to.value='ome';
+    to.dispatchEvent(new w.Event('input'));
+    favorites.resolve({revision:1,places:[{name:'Home',stop:'Slussen',lat:59.32,lon:18.07,meters:15}]});
+    await settle();
+    assert.equal(list.firstChild.getAttribute('aria-label'),'Favorite Home, Slussen, 15 m');
+    for(const key of ['ArrowDown','Enter'])to.dispatchEvent(new w.KeyboardEvent('keydown',{key}));
+    stops.resolve({names:['Omevägen']});
+    await settle();
+    assert.equal(to.value,'Slussen');
+    assert.ok(list.hidden);
+});
+
 test('late stop names cannot restore a dismissed or superseded list',async t=>{
     const data=Promise.withResolvers();
     const {w,$}=page(t,'sv',()=>data.promise);
@@ -425,6 +486,74 @@ test('history switches from dated journeys to rolling stops and daily Trino tota
     assert.ok($('totalControls').hidden);
 });
 
+test('a saved link reopens current departures under the app path and keeps the selected language',async t=>{
+    const route={from:'Årsta & Ö',to:'T-Centralen'};
+    const searches=[];
+    let shared,copied;
+    const handle=(path,body)=>{
+        if(path.endsWith('/stations'))return {names:Object.values(route)};
+        if(path.endsWith('/boarding-stops'))return [[route.from,59.31,18.05]];
+        if(path.endsWith('/ask')){
+            searches.push(body);
+            return {route,message:'Result '+searches.length,intent:{},rows:[]};
+        }
+        return [];
+    };
+    const {w,$}=page(t,'en',handle,w=>{
+        enableDialog(w);
+        w.navigator.share=async data=>{shared=data.url;};
+        w.navigator.clipboard={writeText:async url=>{copied=url;}};
+    },'','https://example.test/apps/transitmap/?lang=en&extra=omit');
+    $('fromStation').value=route.from;
+    $('query').value=route.to;
+    w.document.querySelector('form').requestSubmit();
+    await settle();
+    const link=w.location.href;
+    assert.equal(link,'https://example.test/apps/transitmap/?lang=en&from=%C3%85rsta+%26+%C3%96&to=T-Centralen');
+    assert.equal($('saveJourney').hidden,false);
+    $('saveJourney').click();
+    assert.ok($('journeyDialog').open);
+    assert.equal($('journeyLink').href,link);
+    $('copyJourney').click();
+    $('shareJourney').click();
+    await settle();
+    assert.equal(shared,link);
+    assert.equal(copied,link);
+    assert.equal($('copyStatus').textContent,'Link copied.');
+    assert.equal(new URL($('language').href).searchParams.get('from'),route.from);
+    $('closeJourney').click();
+    $('clearQuery').click();
+    assert.ok($('saveJourney').hidden);
+    assert.equal(w.location.search,'?lang=en');
+    const reopened=page(t,'en',handle,allowLocation,'',link);
+    await settle();
+    assert.equal(reopened.$('fromStation').value,route.from);
+    assert.equal(reopened.$('query').value,route.to);
+    assert.equal(reopened.$('message').textContent,'Result 2');
+    assert.equal(reopened.w.location.href,link);
+    assert.deepEqual(searches[1],{origin:route.from,text:route.to,lat:59.31,lon:18.05,automatic:false,direction:''});
+});
+
+test('invalid links and links superseded by edits do not run a search',async t=>{
+    let requests=0;
+    const pending=Promise.withResolvers();
+    const handle=path=>{
+        if(path==='/api/stations')return pending.promise;
+        if(path==='/api/ask')requests++;
+        return [];
+    };
+    const open=to=>page(t,'sv',handle,enableDialog,'','https://example.test/?from=Odenplan&to='+to);
+    const invalid=open('Unknown');
+    const edited=open('Slussen');
+    edited.$('query').value='T-Centralen';
+    edited.$('query').dispatchEvent(new edited.w.Event('input'));
+    pending.resolve(stations);
+    await settle();
+    assert.equal(requests,0);
+    assert.match(invalid.$('message').textContent,/hållplats i länken saknas/);
+    assert.equal(edited.$('query').value,'T-Centralen');
+});
+
 test('connecting journeys show line colours, change time, estimates and map pins',async t=>{
     let queries=0;
     const {w,$}=page(t,'sv',url=>{
@@ -436,13 +565,20 @@ test('connecting journeys show line colours, change time, estimates and map pins
         const last={line:'17',mode:'metro',destination:'Skarpnäck',stop_name:'Slussen',
             lat:59.32,lon:18.07,dep:1580,expected:1640,leaves:1640,arrival:1700,predicted:true,
             target_name:'Medborgarplatsen',end_lat:59.315,end_lon:18.073};
-        return {message:'Medborgarplatsen · 1 byte',changes:1,rows:[first,last]};
-    });
+        return {message:'Medborgarplatsen · 1 byte',changes:1,rows:[first,last],
+            route:{from:'Liljeholmen',to:'Medborgarplatsen'}};
+    },enableDialog);
     $('fromStation').value='Liljeholmen';
     $('query').value='Medborgarplatsen';
     w.document.querySelector('form').requestSubmit();
     await settle();
     assert.match($('message').textContent,/1 byte/);
+    $('saveJourney').click();
+    assert.equal($('shareJourney').hidden,true);
+    $('copyJourney').click();
+    await settle();
+    assert.equal($('manualCopy').value,'https://example.test/?from=Liljeholmen&to=Medborgarplatsen');
+    $('closeJourney').click();
     const text=$('results').textContent;
     assert.match(text,/Röda linjen mot Mörby centrum via T-Centralen/);
     assert.match(text,/Byt vid Slussen · 4 min för byte/);

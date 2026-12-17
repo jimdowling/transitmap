@@ -50,13 +50,20 @@ button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;s
 .favorite-pin{display:grid;place-items:start center;padding-top:5px}
 .favorite-pin span{display:grid;place-items:center;width:30px;height:30px;border:2px solid white;box-shadow:0 2px 6px #352a2080;background:#ffca44;color:#392809;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);font:20px/1 system-ui}
 .replaying .favorite-pin{display:none}
-#favoriteDialog{width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 40px);padding:12px 16px 18px;overflow:auto;overscroll-behavior:contain;color:var(--ink);border:0;border-radius:18px;box-shadow:var(--shadow)}
-#favoriteDialog::backdrop{background:#0c222866}
-#favoriteDialog [hidden]{display:none}
-#favoriteDialog button,#saveStop{min-width:44px;min-height:44px}
+dialog{width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 40px);padding:12px 16px 18px;overflow:auto;overscroll-behavior:contain;color:var(--ink);border:0;border-radius:18px;box-shadow:var(--shadow)}
+dialog::backdrop{background:#0c222866}
+dialog [hidden],#saveJourney[hidden]{display:none}
+dialog button,#saveStop{min-width:44px;min-height:44px}
 .favorite-head,.favorite-actions,.favorite-row{display:flex;align-items:center;gap:6px}
 .favorite-head{justify-content:space-between;font-size:19px;margin-bottom:8px}
-#closeFavorites{font-size:24px}
+#closeFavorites,#closeJourney{font-size:24px}
+#saveJourney{flex:none;color:#006956;background:#edf5f2;min-height:44px;padding:5px 8px;gap:3px}
+#saveJourney svg{width:16px}
+#journeyLink{color:#006956;font-weight:650;overflow-wrap:anywhere}
+#journeyDialog p{font-size:14px;margin:12px 0 0}
+#journeyDialog .journey-actions{margin-top:12px}
+#copyStatus:not(:empty){display:block;color:#006956;margin-top:8px}
+#manualCopy{width:100%;font-size:16px}
 #addFavorite,#saveFavorite{background:var(--ink);color:white}
 #addFavorite,#saveStop{width:100%}
 #favoriteHelp{font-size:13px;color:#496363}
@@ -76,7 +83,7 @@ button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;s
 #removeFavorite,#favoriteWarning{color:#ad252a}
 #removeFavorite{margin-right:auto}
 @media(max-width:960px),(max-height:520px){
- #favoriteDialog{margin:auto auto 0;border-radius:18px 18px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
+ dialog{margin:auto auto 0;border-radius:18px 18px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
  #favorites span:last-child{display:none}
 }
 @media(max-width:380px){
@@ -89,7 +96,9 @@ form{flex:none;padding:0 5px 0 12px;border:1px solid #cddbd6;background:#f7faf9;
 .journey-field label{width:44px;flex:none;color:#006956;font-size:13px;font-weight:650}
 .journey-field input{width:100%;height:42px}
 #stations{position:fixed;z-index:3;overflow:auto;overscroll-behavior:contain;background:white;border:1px solid #cddbd6;border-radius:12px;box-shadow:var(--shadow);padding:4px}
-#stations [role=option]{padding:12px;min-height:44px;cursor:pointer;border-radius:8px;font-size:14px}
+#stations [role=option]{padding:12px;min-height:44px;cursor:pointer;border-radius:8px;font-size:14px;overflow-wrap:anywhere}
+#stations .favorite-star{color:#946000}
+#stations small{display:block;color:#496363;margin-top:3px}
 #stations [role=option]:hover,#stations [aria-selected=true]{background:#e2f4ee}
 #stations strong{color:#006956}
 form:focus-within{box-shadow:0 0 0 2px #1c8b7059}

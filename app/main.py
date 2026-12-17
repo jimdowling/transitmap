@@ -198,9 +198,12 @@ def ask(q: Question, ui: UILanguage = "sv"):
         intent["automatic"] = True
     if q.direction:
         intent["direction"] = q.direction
-    return dict(
-        search(feeds, intent, q.lat, q.lon, int(time.time()), ui), intent=intent
-    )
+    result = search(feeds, intent, q.lat, q.lon, int(time.time()), ui)
+    start, end = intent["stop"], intent["destination"]
+    names = feeds.table.stop_names
+    if start in names and end in names:
+        result["route"] = {"from": start, "to": end}
+    return dict(result, intent=intent)
 
 
 @app.get("/api/trip")
