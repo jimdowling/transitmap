@@ -66,11 +66,15 @@ dialog button,#saveStop{min-width:44px;min-height:44px}
 #manualCopy{width:100%;font-size:16px}
 #addFavorite,#saveFavorite{background:var(--ink);color:white}
 #addFavorite,#saveStop{width:100%}
+#favoritePicker .save-fields:not([hidden]){display:block;width:100%;margin-bottom:6px;background:#edf5f2;color:#006956;overflow-wrap:anywhere}
 #favoriteHelp{font-size:13px;color:#496363}
 .favorite-row{border-top:1px solid #dfe7e5;padding:4px 0}
 .favorite-row button:first-child{display:block;text-align:left;flex:1;padding:8px 4px;overflow-wrap:anywhere;font-size:15px}
-.favorite-row button:nth-child(2){background:#edf5f2;color:#006956}
-.favorite-row button:last-child{font-size:20px}
+.favorite-row .favorite-to{background:#edf5f2;color:#006956}
+.favorite-row .favorite-delete{color:#ad252a;padding:6px}
+#confirmDelete{background:#ad252a;color:white}
+#deletePrompt{overflow-wrap:anywhere}
+.favorite-row .favorite-edit{font-size:20px}
 #favoriteDialog small{display:block;font-weight:400;margin-top:5px}
 #favoriteDialog>small:last-child{margin-top:14px}
 #favoriteEditor{background:transparent;padding:0;border:0;box-shadow:none}

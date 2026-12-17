@@ -4,6 +4,7 @@ function setupFavorites(){
     const key='transitmap.favorites.v1:'+location.pathname;
     const dialog=$('favoriteDialog'),picker=$('favoritePicker'),editor=$('favoriteEditor');
     const list=$('favoriteList'),name=$('favoriteName'),warning=$('favoriteWarning');
+    const deletion=$('favoriteDelete');
     const pins=L.layerGroup().addTo(map);
     const migrate=$('importFavorites');
     let places=[],draft,original,revision=null,saving=false,sequence=0;
@@ -17,7 +18,6 @@ function setupFavorites(){
     }catch{}
     migrate.hidden=!legacy.length;
     const point=p=>L.latLng(p.lat,p.lon);
-    const description=p=>p.stop+' · '+p.meters+' m';
     function choose(place,destination=false){
         if(replaying)return;
         dialog.close();
@@ -25,31 +25,47 @@ function setupFavorites(){
         if(destination){
             ask(place.stop);
         }else{
-            locationAt(point(place),place.name,false,place.stop);
+            openFavorite(place);
         }
+    }
+    function confirmRemoval(place){
+        original=place;
+        warning.textContent='';
+        picker.hidden=editor.hidden=true;
+        deletion.hidden=false;
+        $('deletePrompt').textContent=t('Ta bort favoriten ','Delete favorite ')+place.name+'?';
+        $('cancelDelete').focus();
     }
     function render(){
         pins.clearLayers();
         list.replaceChildren();
         for(const place of places){
-            const star=node('span','★');
-            const pin=L.marker(point(place),{
-                title:place.name+' · '+description(place),zIndexOffset:2000,
-                icon:L.divIcon({html:star,className:'favorite-pin',iconSize:[40,44],iconAnchor:[20,43]})
-            }).on('click',()=>choose(place)).addTo(pins);
-            pin.getElement().setAttribute('aria-label',place.name+' · '+t('Från ','From ')+place.stop);
             const row=node('div','','favorite-row');
             const from=node('button','');
-            from.append(node('b',place.name),node('small',description(place)));
-            from.title=t('Från ','From ')+place.stop;
+            const details=favoriteDescription(place);
+            from.append(node('b',place.name));
+            if(details!==place.name)from.append(node('small',details));
+            from.title=place.destination?details:t('Från ','From ')+place.stop;
             from.onclick=()=>choose(place);
-            const to=node('button',t('Till','To'));
-            to.setAttribute('aria-label',t('Till ','To ')+place.name);
-            to.onclick=()=>choose(place,true);
-            const edit=node('button','✎');
+            row.append(from);
+            if(!place.destination){
+                const pin=L.marker(point(place),{
+                    title:place.name+' · '+details,zIndexOffset:2000,
+                    icon:L.divIcon({html:node('span','★'),className:'favorite-pin',iconSize:[40,44],iconAnchor:[20,43]})
+                }).on('click',()=>choose(place)).addTo(pins);
+                pin.getElement().setAttribute('aria-label',place.name+' · '+from.title);
+                const to=node('button',t('Till','To'),'favorite-to');
+                to.setAttribute('aria-label',t('Till ','To ')+place.name);
+                to.onclick=()=>choose(place,true);
+                row.append(to);
+            }
+            const edit=node('button','✎','favorite-edit');
             edit.setAttribute('aria-label',t('Redigera ','Edit ')+place.name);
             edit.onclick=()=>openEditor(point(place),place);
-            row.append(from,to,edit);
+            const remove=node('button',t('Ta bort','Delete'),'favorite-delete');
+            remove.setAttribute('aria-label',remove.textContent+' '+place.name);
+            remove.onclick=()=>confirmRemoval(place);
+            row.append(edit,remove);
             list.append(row);
         }
         $('favorites').classList.toggle('has-places',places.length>0);
@@ -62,23 +78,24 @@ function setupFavorites(){
         render();
     }
     async function load(){
-        if(saving || (dialog.open && !editor.hidden))return;
+        if(saving || (dialog.open && picker.hidden))return;
         const id=++sequence;
         try{
             const state=await request('favorites');
-            if(id===sequence && (!dialog.open || editor.hidden))apply(state);
+            if(id===sequence && (!dialog.open || !picker.hidden))apply(state);
         }catch{
             if(id===sequence)warning.textContent=t('Kunde inte hämta favoriter.','Could not load favorites.');
         }
     }
-    async function save(next){
+    async function save(next,keepOpen=false){
         if(saving || revision===null)return false;
         saving=true;
         sequence++;
         try{
             apply(await request('favorites',{method:'POST',headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({revision,places:next})}));
-            dialog.close();
+            if(keepOpen && dialog.open)showPicker(false);
+            else dialog.close();
             return true;
         }catch{
             warning.textContent=t('Kunde inte spara. Öppna Favoriter igen och försök på nytt.',
@@ -88,30 +105,61 @@ function setupFavorites(){
             saving=false;
         }
     }
-    function showPicker(){
-        editor.hidden=true;
+    function showPicker(reload=true){
+        editor.hidden=deletion.hidden=true;
         picker.hidden=false;
+        const params=new URLSearchParams(location.search);
+        const linked=!$('saveJourney').hidden;
+        const from=linked?params.get('from'):fromStation.value.trim();
+        const to=linked?params.get('to'):$('query').value.trim();
+        $('addOrigin').hidden=!from;
+        $('addOrigin').querySelector('small').textContent=from;
+        $('addJourney').hidden=!from || !to;
+        $('addJourney').querySelector('small').textContent=from+' → '+to;
+        $('addOrigin').onclick=()=>saveFields(from);
+        $('addJourney').onclick=()=>saveFields(from,to);
         if(!dialog.open)dialog.showModal();
-        return load();
+        if(reload)return load();
     }
-    async function openEditor(position,place,station=''){
+    async function saveFields(from,to){
+        if(saving)return;
+        warning.textContent=t('Söker hållplatser…','Finding stops…');
+        try{
+            const [{names},points]=await Promise.all([stations(),boardingLocations()]);
+            if(!dialog.open || picker.hidden)return;
+            const resolve=text=>names.find(n=>n===text) || names.find(n=>stationKey(n)===stationKey(text));
+            const stop=resolve(from),destination=to?resolve(to):null;
+            const start=points.find(([name])=>name===stop);
+            if(!start || (to && !destination)){
+                warning.textContent=t('Välj hållplatser i listan eller sök resan först.',
+                    'Select stops from the suggestions or search for the journey first.');
+                return;
+            }
+            const position=L.latLng(start[1],start[2]);
+            const saved=places.find(p=>p.stop===stop && (p.destination||null)===destination && p.meters===0);
+            openEditor(position,saved,stop,destination);
+        }catch{
+            warning.textContent=t('Kunde inte hämta hållplatser. Försök igen.','Could not load stops. Try again.');
+        }
+    }
+    async function openEditor(position,place,station='',destination=null){
         if(saving)return;
         if(revision===null){
             await showPicker();
             if(revision===null || !dialog.open)return;
         }
-        original=place||places.find(p=>point(p).distanceTo(position)<5);
-        const entry=original?{...original}:{lat:position.lat,lon:position.lng,stop:station,meters:0};
+        original=place||places.find(p=>!destination && !p.destination && (!station || station===p.stop) && point(p).distanceTo(position)<5);
+        const entry=original?{...original}:{lat:position.lat,lon:position.lng,stop:station,meters:0,destination};
         draft=entry;
         warning.textContent='';
-        picker.hidden=true;
+        picker.hidden=deletion.hidden=true;
         editor.hidden=false;
         $('removeFavorite').hidden=!original;
         $('saveFavorite').disabled=!entry.stop;
-        name.value=entry.name||station;
+        name.value=entry.name||(destination?favoriteDescription(entry):station).slice(0,name.maxLength);
         name.setCustomValidity('');
         const info=$('favoriteStop');
-        info.textContent=entry.stop?description(entry):t('Söker närmaste hållplats…','Finding nearest stop…');
+        info.textContent=entry.stop?favoriteDescription(entry):t('Söker närmaste hållplats…','Finding nearest stop…');
         if(!dialog.open)dialog.showModal();
         name.focus();
         name.select();
@@ -129,18 +177,18 @@ function setupFavorites(){
             }
             if(!entry.stop)throw new Error(t('Ingen hållplats hittades.','No stop found.'));
             entry.meters=Math.round(nearest);
-            info.textContent=description(entry);
+            info.textContent=favoriteDescription(entry);
             $('saveFavorite').disabled=false;
         }catch(error){
             if(draft===entry)info.textContent=error.message;
         }
     }
-    $('favorites').onclick=showPicker;
+    $('favorites').onclick=()=>showPicker();
     migrate.onclick=async()=>{
         if(revision===null || saving)return;
         const merged=[...places];
         for(const pin of legacy){
-            if(!merged.some(p=>point(p).distanceTo(point(pin))<5))merged.push(pin);
+            if(!merged.some(p=>!p.destination && point(p).distanceTo(point(pin))<5))merged.push(pin);
         }
         if(await save(merged)){
             migrate.hidden=true;
@@ -148,11 +196,10 @@ function setupFavorites(){
         }
     };
     $('closeFavorites').onclick=()=>dialog.close();
-    $('cancelFavorite').onclick=showPicker;
+    $('cancelFavorite').onclick=$('cancelDelete').onclick=()=>showPicker();
     $('addFavorite').onclick=()=>openEditor(origin);
-    $('removeFavorite').onclick=()=>{
-        if(original && confirm(t('Ta bort ','Delete ')+original.name+'?'))save(places.filter(p=>p!==original));
-    };
+    $('removeFavorite').onclick=()=>confirmRemoval(original);
+    $('confirmDelete').onclick=()=>save(places.filter(p=>p!==original),true);
     name.oninput=()=>name.setCustomValidity('');
     editor.onsubmit=e=>{
         e.preventDefault();

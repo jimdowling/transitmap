@@ -341,13 +341,29 @@ function setFavoriteStops(places){
     favoriteIndex=places.map(place=>({name:place.name,key:stationKey(place.name),place}));
     if(editing)completeStation(editing);
 }
+function favoriteDescription(place){
+    return place.destination?place.stop+' → '+place.destination:place.stop+' · '+place.meters+' m';
+}
+function openFavorite(place){
+    moveOrigin(L.latLng(place.lat,place.lon),place.name);
+    setFrom(place.stop,place.meters>0);
+    if(place.destination)ask(place.destination);
+    else{
+        resetDepartures();
+        showSuggestions();
+    }
+}
 function chooseStation({name,place},keyboard=false){
     const field=editing;
     closeStops();
-    if(place && field===fromStation){
+    if(place?.destination && field===fromStation){
+        openFavorite(place);
+        field.blur();
+        return;
+    }else if(place && field===fromStation){
         locationAt(L.latLng(place.lat,place.lon),place.name,false,place.stop);
     }else{
-        field.value=place?place.stop:name;
+        field.value=place?(place.destination||place.stop):name;
         field.oninput();
         if(field===fromStation)showSuggestions();
     }
@@ -375,8 +391,9 @@ function appendMatches(entries,term){
         option.append(node('strong',name.slice(index,end)),name.slice(end));
         if(place){
             option.prepend(node('span','★ ','favorite-star'));
-            option.append(node('small',place.stop+' · '+place.meters+' m'));
-            option.setAttribute('aria-label',t('Favorit','Favorite')+' '+name+', '+place.stop+', '+place.meters+' m');
+            const details=favoriteDescription(place);
+            option.append(node('small',details));
+            option.setAttribute('aria-label',t('Favorit','Favorite')+' '+name+', '+details.replace(' · ',', '));
         }
         option.id='station-'+stopList.childElementCount;
         option.setAttribute('role','option');

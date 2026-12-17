@@ -40,6 +40,23 @@ def test_failed_write_preserves_previous_file(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == [store.path]
 
 
+def test_existing_pin_and_saved_journey_can_share_an_origin(tmp_path):
+    path = tmp_path / "favorites.json"
+    path.write_text(
+        '{"alice":{"revision":1,"places":[{"stop":"Slussen","name":"Home",'
+        '"lat":59.32,"lon":18.07,"meters":0}]}}'
+    )
+    store = FavoriteFile(path)
+    home = store.access("alice").places[0]
+    assert home.destination is None
+    journey = Place(**{**home.model_dump(), "name": "Work", "destination": "Odenplan"})
+    store.access("alice", Favorites(revision=1, places=[home, journey]))
+    reopened = FavoriteFile(path)
+    assert reopened.access("alice").places == [home, journey]
+    reopened.access("alice", Favorites(revision=2, places=[home]))
+    assert store.access("alice").places == [home]
+
+
 def test_signed_member_required_on_hopsworks(monkeypatch):
     for key in (
         "HOPSWORKS_PROJECT_ID",
@@ -68,7 +85,16 @@ def test_signed_member_required_on_hopsworks(monkeypatch):
         member(headers)
 
 
-@pytest.mark.parametrize("invalid", [{"name": " "}, {"lat": 91}, {"lon": float("nan")}])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"name": " "},
+        {"lat": 91},
+        {"lon": float("nan")},
+        {"destination": "  "},
+        {"destination": "A" * 121},
+    ],
+)
 def test_invalid_place(invalid):
     fields = dict(name="Hem", lat=59.32, lon=18.07, stop="Slussen", meters=0)
     with pytest.raises(ValidationError):

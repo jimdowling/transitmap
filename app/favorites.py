@@ -16,6 +16,7 @@ class Place(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     stop: str = Field(min_length=1, max_length=120)
+    destination: str | None = Field(default=None, min_length=1, max_length=120)
     meters: int = Field(ge=0, le=21_000_000)
 
 

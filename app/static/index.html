@@ -195,13 +195,15 @@
       <button id="closeFavorites" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
     </div>
     <div id="favoritePicker">
+      <button id="addJourney" class="save-fields" hidden><b data-en="+ Save From → To">+ Spara Från → Till</b><small></small></button>
+      <button id="addOrigin" class="save-fields" hidden><b data-en="+ Save From only">+ Spara bara Från</b><small></small></button>
       <button id="addFavorite" data-en="+ Save the blue point">+ Spara den blå punkten</button>
       <button id="importFavorites" hidden data-en="Import favorites from this browser">Importera favoriter från den här webbläsaren</button>
-      <p id="favoriteHelp" data-en="Tap the map to move the blue point. Tap a favorite to fill From with its nearest stop.">Tryck på kartan för att flytta den blå punkten. Tryck på en favorit för att fylla i Från med närmaste hållplats.</p>
+      <p id="favoriteHelp" data-en="Choose a start or a journey to save it here. Tap a saved journey for current departures.">Välj en startplats eller en resa för att spara den här. Tryck på en sparad resa för aktuella avgångar.</p>
       <div id="favoriteList"></div>
     </div>
     <form id="favoriteEditor" hidden>
-      <label for="favoriteName" data-en="Place name">Platsens namn</label>
+      <label for="favoriteName" data-en="Favorite name">Favoritens namn</label>
       <input id="favoriteName" required maxlength="50" autocomplete="off" placeholder="T.ex. Hem eller Jobbet" data-en-placeholder="E.g. Home or Work">
       <small id="favoriteStop"></small>
       <div class="favorite-actions">
@@ -210,6 +212,13 @@
         <button type="submit" id="saveFavorite" data-en="Save">Spara</button>
       </div>
     </form>
+    <div id="favoriteDelete" hidden>
+      <div id="deletePrompt"></div>
+      <div class="favorite-actions">
+        <button id="cancelDelete" data-en="Cancel">Avbryt</button>
+        <button id="confirmDelete" data-en="Delete">Ta bort</button>
+      </div>
+    </div>
     <small id="favoriteWarning" role="status"></small>
     <small data-en="Favorites are saved in Transitmap.">Favoriter sparas i Transitmap.</small>
   </dialog>

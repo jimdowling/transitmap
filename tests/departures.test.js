@@ -168,7 +168,7 @@ test('favorite pins persist, fill From with the nearest boarding stop and can be
     assert.equal(calls.at(-1).lat,59.3201);
     assert.ok(!JSON.stringify(calls).includes('Hem'));
     field('favorites').click();
-    field('favoriteList').querySelector('button:last-child').click();
+    field('favoriteList').querySelector('.favorite-edit').click();
     field('favoriteName').value='Jobbet';
     field('saveFavorite').click();
     await settle();
@@ -178,11 +178,88 @@ test('favorite pins persist, fill From with the nearest boarding stop and can be
     field('favoriteList').querySelector('button').click();
     assert.equal(field('fromStation').value,'Busstorget');
     field('favorites').click();
-    field('favoriteList').querySelector('button:last-child').click();
+    field('favoriteList').querySelector('.favorite-edit').click();
     field('removeFavorite').click();
+    field('confirmDelete').click();
     await settle();
     assert.equal(saved.w.document.querySelector('.favorite-pin'),null);
     assert.deepEqual(store(),{revision:3,places:[]});
+});
+
+test('save From alone or with To, reopen journeys and remove just one favorite',async t=>{
+    const store=favoriteStore(),requests=[];
+    function open(){
+        return page(t,'sv',(url,body)=>{
+            if(url==='/api/favorites')return store(body);
+            if(url==='/api/stations')return stations;
+            if(url==='/api/boarding-stops')return stations.rail;
+            if(url==='/api/ask'){
+                requests.push(body);
+                return {rows:[],message:'OK',intent:{},route:{from:body.origin,to:body.text}};
+            }
+            return [];
+        },enableDialog,read('favorites.js'));
+    }
+    const {$}=open();
+    await settle();
+    $('fromStation').value='Odenplan';
+    $('favorites').click();
+    assert.ok($('addJourney').hidden);
+    $('addOrigin').click();
+    await settle();
+    assert.equal($('favoriteName').value,'Odenplan');
+    $('favoriteName').value='Hem';
+    $('saveFavorite').click();
+    await settle();
+    for(const to of ['Slussen','Stockholm City']){
+        $('query').value=to;
+        $('favorites').click();
+        assert.ok(!$('addJourney').hidden);
+        assert.ok(!$('addOrigin').hidden);
+        $('addJourney').click();
+        await settle();
+        assert.equal($('favoriteName').value,'Odenplan → '+to);
+        $('saveFavorite').click();
+        await settle();
+    }
+    assert.equal(store().places.length,3);
+    const {w,$:field}=open();
+    await settle();
+    assert.equal(w.document.querySelectorAll('.favorite-pin').length,1);
+    field('favorites').click();
+    await settle();
+    const rows=()=>field('favoriteList').querySelectorAll('.favorite-row');
+    rows()[1].firstChild.click();
+    await settle();
+    assert.equal(field('fromStation').value,'Odenplan');
+    assert.equal(field('query').value,'Slussen');
+    assert.deepEqual(requests,[{origin:'Odenplan',text:'Slussen',automatic:false,lat:59.341,lon:18.05,direction:''}]);
+    field('favorites').click();
+    rows()[2].firstChild.click();
+    await settle();
+    assert.equal(field('fromStation').value,'Odenplan');
+    assert.equal(field('query').value,'');
+    assert.equal(requests.length,1);
+    assert.ok(field('saveJourney').hidden);
+    field('favorites').click();
+    rows()[1].querySelector('.favorite-delete').click();
+    field('cancelDelete').click();
+    await settle();
+    assert.equal(store().places.length,3);
+    rows()[1].querySelector('.favorite-delete').click();
+    assert.match(field('deletePrompt').textContent,/Slussen/);
+    field('confirmDelete').click();
+    await settle();
+    assert.equal(rows().length,2);
+    assert.deepEqual(store().places.map(p=>p.name),['Odenplan → Stockholm City','Hem']);
+    field('closeFavorites').click();
+    field('query').focus();
+    field('query').value='oden';
+    field('query').dispatchEvent(new w.Event('input'));
+    await settle();
+    assert.doesNotMatch(field('stations').textContent,/Slussen/);
+    field('stations').firstChild.click();
+    assert.equal(field('query').value,'Stockholm City');
 });
 
 test('browser favorites are imported only on request and preserved if saving fails',async t=>{
