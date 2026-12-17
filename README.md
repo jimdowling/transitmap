@@ -69,7 +69,7 @@ Build and test the app first. From the repository root, download the images befo
 python download_landmateriet.py
 ```
 
-If you have a [copy of the photos](landmateriet/README.md#use-an-existing-copy), place them in [`./landmateriet/`](landmateriet/) and run `python download_landmateriet.py --check` instead. The installer verifies file sizes and SHA-256 checksums before connecting to Hopsworks.
+With SSH access to the [Snurran backup](landmateriet/README.md#use-an-existing-copy), run `./download_landmateriet.sh` instead. You can also copy the 90 original TIFFs directly into [`./landmateriet/`](landmateriet/). Run `python download_landmateriet.py --check` to verify them offline. The installer checks sizes and SHA-256 checksums before connecting to Hopsworks.
 
 Use the Hopsworks SDK matching the cluster with Apps, Feature Store and Model Registry support, plus `huggingface_hub`. Configure `hopsworks.login()` for a dedicated project and deployment identity. This app uses the Hopsworks 5.3 development APIs including app database access and the workload LLM client.
 

@@ -1,5 +1,8 @@
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -9,6 +12,36 @@ import pytest
 import deploy
 import download_landmateriet as photos
 import imagery
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_scp_download_keeps_manifest_and_existing_images(tmp_path, exit_code):
+    repo = tmp_path / "test checkout"
+    images = repo / "landmateriet"
+    images.mkdir(parents=True)
+    (images / "stockholm.json").write_text("tracked")
+    (images / "existing.tif").write_bytes(b"original")
+    script = shutil.copy(photos.ROOT / "download_landmateriet.sh", repo)
+    scp = tmp_path / "scp"
+    scp.write_text(
+        """#!/usr/bin/env bash
+set -eu
+[[ "$*" == '-r jdowling@snurran.hops.works:~/landmateriet ./landmateriet' ]] || exit 2
+mkdir "$3"
+touch "$3/stockholm.json" "$3/existing.tif" "$3/new.tif"
+exit "$STATUS"
+"""
+    )
+    scp.chmod(0o700)
+    env = dict(
+        os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", STATUS=str(exit_code)
+    )
+    result = subprocess.run([script], cwd=tmp_path, env=env)
+    assert result.returncode == exit_code
+    assert (images / "stockholm.json").read_text() == "tracked"
+    assert (images / "existing.tif").read_bytes() == b"original"
+    assert (images / "new.tif").exists() == (exit_code == 0)
+    assert not any(p.is_dir() for p in images.iterdir())
 
 
 def test_manifest_is_relative_and_covers_the_stockholm_grid(monkeypatch, tmp_path):

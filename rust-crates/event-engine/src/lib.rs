@@ -77,7 +77,10 @@ impl Engine {
                     }
                     let id = v.vehicle.and_then(|v| v.id).unwrap_or(entity.id);
                     let trip = v.trip.unwrap_or_default();
-                    let row = json!({"id":id,"trip":trip.trip_id(),"date":trip.start_date(),"lat":pos.latitude,"lon":pos.longitude,"seen":seen,"bearing":pos.bearing});
+                    let row = json!({
+                        "id": id, "trip": trip.trip_id(), "date": trip.start_date(),
+                        "lat": pos.latitude, "lon": pos.longitude, "seen": seen
+                    });
                     let old = next.get(&id).or_else(|| self.positions.get(&id));
                     next.insert(
                         id,

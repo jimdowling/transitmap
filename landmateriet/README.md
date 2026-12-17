@@ -23,14 +23,18 @@ python download_landmateriet.py
 
 ### Use an existing copy
 
-If you already have the survey, copy the `.tif` files into this directory.
-For example, set `IMAGE_HOST` to an SSH host you can access where the backup
-is in `~/landmateriet/`.
+With SSH access to `jdowling@snurran.hops.works`, run these commands from
+the repository root. Allow 60.5 GB of free space for the transfer. The
+script stages the directory locally and moves only missing TIFFs into
+`./landmateriet/`. It preserves existing images and the tracked manifest.
 
 ```sh
-scp "${IMAGE_HOST}:landmateriet/*.tif" ./landmateriet/
+./download_landmateriet.sh
 python download_landmateriet.py --check
 ```
+
+If you have the survey elsewhere, copy the `.tif` files directly into
+`./landmateriet/` and run the same check.
 
 The check works offline. A successful check prints
 `Verified 90 photos in ./landmateriet/`. Keep the original filenames.
