@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-if [ -z "$1" ]
-  then
-    echo "Missing target platform parameter"
-fi
-
-docker buildx build --platform=$1 -t jonathanarns/sparkling-event-engine ./event-engine
-docker buildx build --platform=$1 -t jonathanarns/sparkling-app ./website
-docker buildx build --platform=$1 -t fabianzeiher/sparkling-inference-pipeline ./inference-pipeline
-docker buildx build --platform=$1 -t fabianzeiher/sparkling-feature-uploader ./feature-uploader
-
-docker push jonathanarns/sparkling-event-engine:latest
-docker push jonathanarns/sparkling-app:latest
-docker push fabianzeiher/sparkling-inference-pipeline:latest
-docker push fabianzeiher/sparkling-feature-uploader:latest
+set -euo pipefail
+maturin build --locked --release -m rust-crates/event-engine/Cargo.toml -o target/wheels
+unzip -p target/wheels/event_engine-0.2.0-*.whl 'event_engine/*.so' > app/event_engine.so
+python -c 'from app.event_engine import Engine; assert Engine().vehicles(0) == "[]"'
+npm ci --ignore-scripts
+dest=app/static/vendor
+mkdir -p "$dest"
+cp node_modules/leaflet/dist/{leaflet.css,leaflet.js} "$dest"
+cp node_modules/maplibre-gl/dist/maplibre-gl.{css,js} "$dest"
+cp node_modules/@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl.js "$dest"
+cp node_modules/leaflet/LICENSE "$dest/leaflet-license.txt"
+cp node_modules/maplibre-gl/LICENSE.txt "$dest/maplibre-license.txt"
+cp node_modules/@maplibre/maplibre-gl-leaflet/LICENSE "$dest/bridge-license.txt"

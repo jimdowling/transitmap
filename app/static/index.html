@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#132f30">
+  <title>Transitmap · Stockholm</title>
+  <script>if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.search)</script>
+  <link rel="stylesheet" href="static/vendor/leaflet.css">
+  <link rel="stylesheet" href="static/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="static/style.css">
+  <script defer src="static/vendor/leaflet.js"></script>
+  <script defer src="static/vendor/maplibre-gl.js"></script>
+  <script defer src="static/vendor/leaflet-maplibre-gl.js"></script>
+  <script defer src="static/speech.js"></script>
+  <script defer src="static/delays.js"></script>
+  <script defer src="static/map.js"></script>
+  <script defer src="static/favorites.js"></script>
+  <script defer src="static/replay.js"></script>
+</head>
+<body>
+  <main id="map" aria-label="Kollektivtrafiken i Stockholm" data-en-label="Stockholm transit map"></main>
+  <div id="basemap">
+    <span id="mapNote" role="status"></span>
+    <button id="switchMap" aria-label="Flygbild" data-en-label="Aerial view" aria-pressed="false">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <path fill="var(--land)" d="M0 0h64v64H0z"/>
+        <path fill="var(--park)" d="M0 0h39L22 18l6 17L0 48zm64 30L50 42l-3 22h17z"/>
+        <path fill="var(--water)" d="M42 0h19Q33 22 42 39T26 64H4q32-20 24-31T42 0"/>
+        <path stroke="var(--road)" stroke-width="4" fill="none" d="M-3 30L44 14l23 5M3 0l16 48m23-36 6 22 18-4"/>
+        <path fill="white" stroke="#173837" stroke-width="2" d="M17 20l15-8 15 8-15 8zM17 26l15 8 15-8v5l-15 8-15-8z"/>
+      </svg>
+      <span data-en="Aerial">Flygbild</span>
+    </button>
+  </div>
+  <header>
+    <div class="brand">
+      <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#b9f260"/><path d="M8 11H28M18 11V26" fill="none" stroke="#132f30" stroke-width="4"/><g stroke="#132f30" fill="#b9f260" stroke-width="2.5"><circle cx="9" cy="11" r="3"/><circle cx="27" cy="11" r="3"/><circle cx="18" cy="26" r="3"/></g></svg>
+      Transitmap
+    </div>
+    <span class="city">Stockholm</span>
+    <button id="history" aria-pressed="false" aria-controls="archive" data-en="Replay">Historik</button>
+    <div id="mapState">
+      <div id="status" data-en="Connecting…">Ansluter…</div>
+      <div id="refreshTimer" role="progressbar" aria-label="Nästa positionsuppdatering" data-en-label="Next position refresh">
+        <span class="track"><span id="refreshFill"></span></span>
+        <span id="countdown"><span id="refreshLabel" class="wide"></span><span id="refreshTime"></span></span>
+      </div>
+    </div>
+    <time id="clock"></time>
+    <a id="language" href="?lang=en" lang="en" aria-label="Switch to English">EN</a>
+  </header>
+  <nav id="modes" aria-label="Trafikslag" data-en-label="Vehicle type"></nav>
+  <div id="mapTools">
+    <div id="lineFilter">
+      <label>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
+        <input id="lineNumber" aria-label="Filtrera kartan på linjenummer" data-en-label="Filter map by line number" placeholder="Linje" data-en-placeholder="Line" autocomplete="off" spellcheck="false" maxlength="16" enterkeyhint="go">
+      </label>
+      <button id="clearLine" aria-label="Rensa linjefilter" data-en-label="Clear line filter" hidden>×</button>
+      <button id="showLine" aria-live="polite" hidden></button>
+    </div>
+    <div id="delayKey" role="group" aria-labelledby="delayHeading"><strong id="delayHeading" data-en="Delay (min)">Försening (min)</strong></div>
+  </div>
+  <section id="panel">
+    <div class="cap">
+      <strong data-en="Find a departure">Sök avgång</strong>
+      <button id="toggle" aria-expanded="true" aria-controls="departures">
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg><span data-en="Find a departure">Sök avgång</span>
+      </button>
+      <button id="favorites" aria-haspopup="dialog" aria-controls="favoriteDialog" aria-label="Favoriter" data-en-label="Favorites" title="Favoriter" data-en-title="Favorites"><span aria-hidden="true">★</span><span data-en="Favorites">Favoriter</span></button>
+      <button id="locate" aria-label="Använd min position" data-en-label="Use my location" title="Använd min position" data-en-title="Use my location"><svg viewBox="0 0 24 24"><path d="M21 3L14 21l-3-8-8-3Z"/></svg><span data-en="Locate me">Min plats</span></button>
+    </div>
+    <div id="departures">
+    <form>
+      <div class="journey-field">
+        <label for="fromStation" data-en="From">Från</label>
+        <input id="fromStation" name="origin" placeholder="Vald plats på kartan" data-en-placeholder="Selected map location" role="combobox" aria-controls="stations" aria-expanded="false" aria-autocomplete="list" enterkeyhint="next" maxlength="120" autocomplete="off">
+        <button type="button" id="clearFrom" aria-label="Rensa startplats" title="Rensa startplats" data-en-label="Clear origin" data-en-title="Clear origin" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+      </div>
+      <div class="journey-field">
+        <label for="query" data-en="To">Till</label>
+        <input id="query" name="destination" placeholder="Hållplats / linje" data-en-placeholder="Stop or line" role="combobox" aria-controls="stations" aria-expanded="false" aria-autocomplete="list" enterkeyhint="search" required maxlength="240" autocomplete="off">
+        <button type="button" id="clearQuery" aria-label="Rensa sökning" title="Rensa sökning" data-en-label="Clear search" data-en-title="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+        <button type="button" id="mic" aria-label="Spela in en fråga" data-en-label="Record question" title="Ställ en fråga på svenska eller engelska" data-en-title="Record a question in Swedish or English"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+        <button type="submit" class="send" title="Sök" aria-label="Sök" data-en-title="Search" data-en-label="Search"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+      </div>
+    </form>
+    <div class="options">
+      <span id="place" data-en="Near Odenplan · Tap map to change">Vid Odenplan · Ändra på kartan</span>
+      <button id="saveJourney" hidden aria-haspopup="dialog" aria-controls="journeyDialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+        <span data-en="Save link">Spara länk</span>
+      </button>
+      <select id="lang" aria-label="Språk för app och tal" title="Språk för app och tal" data-en-label="App and speech language" data-en-title="App and speech language">
+        <option value="sv" lang="sv" selected>Svenska</option>
+        <option value="en" lang="en">English</option>
+        <option value="auto" data-en="Auto (speech)">Auto (tal)</option>
+      </select>
+    </div>
+    <small data-en="AI search uses both fields and your map location.">AI-sökningen använder båda fälten och din plats på kartan.</small>
+    <meter id="level" aria-label="Mikrofonens ljudnivå" data-en-label="Microphone input level" min="0" max="1" value="0" hidden></meter>
+    <div id="message" role="status"></div>
+    <div id="results"></div>
+    <div id="examples" role="group" aria-label="Linjer nära dig" data-en-label="Lines near you"></div>
+    </div>
+    <section id="archive" aria-label="Historik" data-en-label="Replay">
+      <div class="archive-head">
+        <button id="fold" aria-expanded="true" aria-controls="historyBody"><span data-en="Replay">Historik</span></button>
+        <button id="live" data-en="Back to live map">Till livekartan</button>
+      </div>
+      <div id="historyBody">
+        <div class="switch">
+          <button id="byTrip" aria-pressed="true" data-en="Journey">Enskild tur</button>
+          <button id="byStop" aria-pressed="false" data-en="Stops · 72 h">Hållplatser · 72 h</button>
+          <button id="byTotals" aria-pressed="false" data-en="Trends">Över tid</button>
+        </div>
+        <div class="filters" id="routeFilters">
+          <label id="serviceDay"><span data-en="Service date">Trafikdygn</span><input id="day" type="date"></label>
+          <label><span data-en="Route">Linje</span><select id="route"></select></label>
+        </div>
+        <div id="journeyControls">
+          <select id="runs" aria-label="Välj tur" data-en-label="Select journey"></select>
+          <div class="transport">
+            <button id="play" data-en="Play">Spela</button>
+            <input id="seek" type="range" min="0" value="0" aria-label="Tid på turen" data-en-label="Journey time">
+            <output id="playTime" for="seek"></output>
+          </div>
+        </div>
+        <div id="stationControls" hidden>
+          <small data-en="Only the last 72 hours · online departures">Endast de senaste 72 timmarna · avgångar online</small>
+          <div class="filters">
+            <select id="metric" aria-label="Försening" data-en-label="Delay">
+              <option value="median" data-en="Median delay">Medianförsening</option>
+              <option value="maximum" data-en="Max delay">Maxförsening</option>
+            </select>
+            <input id="filterStops" type="search" placeholder="Sök hållplats" data-en-placeholder="Find a stop" aria-label="Sök hållplats" data-en-label="Find a stop">
+          </div>
+          <div class="legend"><span>−</span><span>0–59 s</span><span>1–4 min</span><span>≥5 min</span><span data-en="No data">Saknas</span></div>
+        </div>
+        <div id="totalControls" hidden>
+          <label><span data-en="All stops">Alla hållplatser</span>
+            <select id="totalMetric">
+              <option value="delayed" data-en="Delayed departures">Försenade avgångar</option>
+              <option value="seconds" data-en="Total delay in minutes">Total försening i minuter</option>
+            </select>
+          </label>
+          <label><span data-en="Group by">Gruppering</span>
+            <select id="totalPeriod">
+              <option value="auto">Auto</option>
+              <option value="day" data-en="Day">Dag</option>
+              <option value="week" data-en="Week">Vecka</option>
+              <option value="month" data-en="Month">Månad</option>
+              <option value="year" data-en="Year">År</option>
+            </select>
+          </label>
+          <section id="trendPages" hidden>
+            <button type="button" id="olderTotals" data-en="← Earlier">← Tidigare</button>
+            <small id="trendRange"></small>
+            <button type="button" id="newerTotals" data-en="Later →">Senare →</button>
+          </section>
+        </div>
+        <div id="coverage" role="status"></div>
+        <div id="historyRows"></div>
+      </div>
+    </section>
+  </section>
+  <div id="source"></div>
+  <div id="stations" role="listbox" aria-label="Favoriter och hållplatser" data-en-label="Favorites and stops" hidden></div>
+  <div id="stopMenu" popover="manual" role="dialog" aria-labelledby="menuStation">
+    <strong id="menuStation"></strong>
+    <button id="delayHistory" data-en="Historical delays">Historiska förseningar</button>
+    <button id="saveStop" data-en="★ Save as favorite">★ Spara som favorit</button>
+  </div>
+  <dialog id="journeyDialog" aria-labelledby="journeyTitle">
+    <div class="favorite-head">
+      <strong id="journeyTitle" data-en="Save journey link">Spara reslänk</strong>
+      <button id="closeJourney" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
+    </div>
+    <a id="journeyLink"></a>
+    <p data-en="The link saves only the two stops. Open it for current departures.">Länken sparar bara de två hållplatserna. Öppna den för att se aktuella avgångar.</p>
+    <div class="journey-actions">
+      <button id="copyJourney" data-en="Copy link">Kopiera länk</button>
+      <button id="shareJourney" data-en="Share" hidden>Dela</button>
+    </div>
+    <small id="copyStatus" role="status"></small>
+    <input id="manualCopy" readonly hidden aria-label="Reslänk" data-en-label="Journey link">
+    <p><b data-en="Save to your home screen">Spara på hemskärmen</b></p>
+    <p><b>iPhone</b> · <span data-en="In Safari, tap Share → Add to Home Screen.">I Safari, tryck på Dela → Lägg till på hemskärmen.</span></p>
+    <p><b>Android</b> · <span data-en="In Chrome, tap ⋮ → Add to Home screen → Create shortcut.">I Chrome, tryck på ⋮ → Lägg till på startskärmen → Skapa genväg.</span></p>
+  </dialog>
+  <dialog id="favoriteDialog" aria-labelledby="favoriteTitle">
+    <div class="favorite-head">
+      <strong id="favoriteTitle" data-en="Favorites">Favoriter</strong>
+      <button id="closeFavorites" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
+    </div>
+    <div id="favoritePicker">
+      <button id="addJourney" class="save-fields" hidden><b data-en="+ Save From → To">+ Spara Från → Till</b><small></small></button>
+      <button id="addOrigin" class="save-fields" hidden><b data-en="+ Save From only">+ Spara bara Från</b><small></small></button>
+      <button id="addFavorite" data-en="+ Save the blue point">+ Spara den blå punkten</button>
+      <button id="importFavorites" hidden data-en="Import favorites from this browser">Importera favoriter från den här webbläsaren</button>
+      <p id="favoriteHelp" data-en="Choose a start or a journey to save it here. Tap a saved journey for current departures.">Välj en startplats eller en resa för att spara den här. Tryck på en sparad resa för aktuella avgångar.</p>
+      <div id="favoriteList"></div>
+    </div>
+    <form id="favoriteEditor" hidden>
+      <label for="favoriteName" data-en="Favorite name">Favoritens namn</label>
+      <input id="favoriteName" required maxlength="50" autocomplete="off" placeholder="T.ex. Hem eller Jobbet" data-en-placeholder="E.g. Home or Work">
+      <small id="favoriteStop"></small>
+      <div class="favorite-actions">
+        <button type="button" id="removeFavorite" data-en="Delete">Ta bort</button>
+        <button type="button" id="cancelFavorite" data-en="Cancel">Avbryt</button>
+        <button type="submit" id="saveFavorite" data-en="Save">Spara</button>
+      </div>
+    </form>
+    <div id="favoriteDelete" hidden>
+      <div id="deletePrompt"></div>
+      <div class="favorite-actions">
+        <button id="cancelDelete" data-en="Cancel">Avbryt</button>
+        <button id="confirmDelete" data-en="Delete">Ta bort</button>
+      </div>
+    </div>
+    <small id="favoriteWarning" role="status"></small>
+    <small data-en="Favorites are saved in Transitmap.">Favoriter sparas i Transitmap.</small>
+  </dialog>
+</body>
+</html>

@@ -1,27 +1,20 @@
-name: image-build
-
-on:
-    push:
-      branches: main
-
+name: Test Transitmap
+on: [push, pull_request]
 jobs:
-  docker_build:
-    runs-on: "ubuntu-latest"
+  test:
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          username: ${{secrets.DOCKER_USER}}
-          password: ${{secrets.DOCKER_PASS}}
-      - name: Build and push event engine
-        run: |
-            docker build --tag jonathanarns/sparkling-event-engine:latest -f event-engine.Dockerfile .
-            docker push jonathanarns/sparkling-event-engine:latest
-
-      - name: Build and push server
-        run: |
-            docker build --tag jonathanarns/sparkling-server:latest -f server.Dockerfile .
-            docker push jonathanarns/sparkling-server:latest
-
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install maturin pytest 'fastapi>=0.115' gtfs-realtime-bindings requests PyMySQL polars 'rasterio>=1.4.4,<2' 'Pillow>=11'
+      - run: bash -n download_landmateriet.sh
+      - run: cargo test --locked
+      - run: bash build.sh
+      - run: node --check app/static/map.js
+      - run: node --test tests/*.test.js
+      - run: PYTHONPATH=app python -m pytest -q
