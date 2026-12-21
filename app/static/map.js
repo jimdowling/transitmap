@@ -508,7 +508,43 @@ function locationAt(point,label,gps=false,station='') {
         fillFrom(point);
     }else updateDepartures();
 }
-map.on('click',e=>locationAt(e.latlng,t('Vid vald plats','Near selected point')));
+// Base-map station symbols are not Leaflet markers: snap a click to the nearest SL stop.
+let boardingPoints=null;
+function stationAt(latlng){
+    const click=map.latLngToContainerPoint(latlng);
+    let best=null,distance=22;
+    for(const [name,lat,lon] of boardingPoints||[]){
+        const d=click.distanceTo(map.latLngToContainerPoint([lat,lon]));
+        if(d<distance){best={name,point:L.latLng(lat,lon)};distance=d;}
+    }
+    return best;
+}
+function pickStation(latlng){
+    const station=stationAt(latlng);
+    if(!station)return false;
+    locationAt(station.point,station.name,false,station.name);
+    expand(true);
+    return true;
+}
+function pickAt(latlng){
+    if(replaying)return;
+    if(boardingPoints){
+        if(!pickStation(latlng))locationAt(latlng,t('Vid vald plats','Near selected point'));
+        return;
+    }
+    // First click: act at once, then move to a station once the stop list arrives.
+    locationAt(latlng,t('Vid vald plats','Near selected point'));
+    const point=origin;
+    boardingLocations().then(points=>{
+        boardingPoints=Array.isArray(points)?points:[];
+        if(origin===point && !replaying)pickStation(latlng);
+    }).catch(()=>{});
+}
+map.on('click',e=>pickAt(e.latlng));
+map.on('contextmenu',e=>{
+    e.originalEvent?.preventDefault();
+    pickAt(e.latlng);
+});
 async function locate(automatic){
     const action=pending;
     const start=origin;

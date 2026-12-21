@@ -863,6 +863,7 @@ for(const lang of ['sv','en']){
         const row={...line,stop_name:'Odenplan',destination:'Radiohuset',lat:59.3429,lon:18.0491,dep:12345};
         const {w,$}=page(t,lang,(url,body)=>{
             if(url==='/api/suggestions')return body.lat===59.34?[line]:[];
+            if(url==='/api/boarding-stops')return [];
             calls.push(body);
             return {rows:[row],choose:!body.direction,message:'OK',intent:line};
         });
@@ -908,4 +909,22 @@ test('Escape clears a pending typed query without restoring a late answer',async
     assert.equal($('message').textContent,'');
     assert.equal($('query').value,'');
     assert.ok($('clearQuery').hidden);
+});
+
+test('clicking or right-clicking near a stop selects it as From',async t=>{
+    const {w,$}=page(t,'en',url=>url==='/api/boarding-stops'?[
+        ['Odenplan',59.3429,18.0491],['Slussen',59.32,18.07]
+    ]:[]);
+    await settle();
+    w.mapForTest.fire('click',{latlng:w.L.latLng(59.3201,18.0701)});
+    await settle();
+    assert.equal($('fromStation').value,'Slussen');
+    const event=new w.MouseEvent('contextmenu',{cancelable:true});
+    w.mapForTest.fire('contextmenu',{latlng:w.L.latLng(59.34291,18.0491),originalEvent:event});
+    await settle();
+    assert.equal(event.defaultPrevented,true);
+    assert.equal($('fromStation').value,'Odenplan');
+    w.mapForTest.fire('click',{latlng:w.L.latLng(59.33,18.0)});
+    await settle();
+    assert.equal($('fromStation').value,'');
 });
