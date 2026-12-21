@@ -267,7 +267,7 @@ function setupReplay(){
             }
             routeOptions();
             if(!allRoutes.length){
-                coverage.textContent=summary?t('Inga avgångar de senaste 72 timmarna.','No departures in the last 72 hours.'):t('Ingen historik för detta trafikdygn.','No history for this service date.');
+                coverage.textContent=summary?t('Inga avgångar de senaste 24 timmarna.','No departures in the last 24 hours.'):t('Ingen historik för detta trafikdygn.','No history for this service date.');
                 return;
             }
             const [mode,line]=route.value.split('|');
@@ -523,7 +523,7 @@ function setupReplay(){
             lines.setAttribute('aria-label',t('Linje vid hållplatsen','Route at this stop'));
             lines.add(new Option(route.selectedOptions[0].textContent,route.value));
             lines.disabled=true;
-            filter.append(node('small',t('Senaste 72 timmarna','Last 72 hours')),lines);
+            filter.append(node('small',t('Senaste 24 timmarna','Last 24 hours')),lines);
             card.append(node('strong',r.stop_name),filter,stationStats(r));
             const popup=focus(r,card);
             try{

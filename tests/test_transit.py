@@ -773,7 +773,7 @@ def test_liquid_layout_and_daily_materialization(version):
     assert "partition_key" not in options and "features" not in options
     assert options["time_travel_format"] == "DELTA"
     assert options["stream"] and options["online_enabled"] and options["ttl_enabled"]
-    assert options["ttl"].total_seconds() == 259200
+    assert options["ttl"].total_seconds() == 86400
     assert options["offline_backfill_every_hr"] == "0 15 3 ? * * *"
     group.partition_key = ["service_date"]
     with pytest.raises(ValueError, match="Unexpected Delta layout"):

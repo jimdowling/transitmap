@@ -576,7 +576,7 @@ test('history switches from dated journeys to rolling stops and daily Trino tota
     $('byStop').click();
     await settle();
     assert.ok($('serviceDay').hidden);
-    assert.match($('stationControls').textContent,/senaste 72 timmarna/);
+    assert.match($('stationControls').textContent,/senaste 24 timmarna/);
     $('byTotals').click();
     await settle();
     assert.ok($('routeFilters').hidden);

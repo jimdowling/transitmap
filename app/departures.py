@@ -7,7 +7,7 @@ import polars as pl
 import pymysql
 from timetable import PRIMARY
 
-TTL = timedelta(hours=72)
+TTL = timedelta(hours=24)
 MATERIALIZE = "0 15 3 ? * * *"
 REGIONAL_VERSION = 5
 SWEDEN_VERSION = 6
@@ -47,7 +47,7 @@ def departure_group(project, version):
         stream=True,
         offline_backfill_every_hr=MATERIALIZE,
         statistics_config=False,
-        description="SL departures and confirmed delays. Online for 72 hours and archived daily.",
+        description="SL departures and confirmed delays. Online for 24 hours and archived daily.",
     )
     if group.partition_key or group.clustered_by != CLUSTER_COLUMNS:
         raise ValueError(f"Unexpected Delta layout for sl_departures version {version}")
