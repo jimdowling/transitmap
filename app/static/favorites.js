@@ -59,6 +59,11 @@ function setupFavorites(){
                 to.onclick=()=>choose(place,true);
                 row.append(to);
             }
+            const link=node('button','⤓','favorite-link');
+            link.title=t('Länk och hemskärm','Link and home screen');
+            link.setAttribute('aria-label',t('Hemskärm ','Home screen ')+place.name);
+            link.onclick=()=>openShortcut(place);
+            row.append(link);
             const edit=node('button','✎','favorite-edit');
             edit.setAttribute('aria-label',t('Redigera ','Edit ')+place.name);
             edit.onclick=()=>openEditor(point(place),place);
@@ -70,6 +75,47 @@ function setupFavorites(){
         }
         $('favorites').classList.toggle('has-places',places.length>0);
     }
+    const shortcut=$('shortcutDialog'),shortcutLink=$('shortcutLink');
+    function shortcutUrl(place){
+        const url=new URL('next',location.origin+location.pathname);
+        url.searchParams.set('stop',place.stop);
+        if(place.destination)url.searchParams.set('to',place.destination);
+        url.searchParams.set('name',place.name);
+        if(ui==='en')url.searchParams.set('lang','en');
+        return url.href;
+    }
+    function openShortcut(place){
+        const href=shortcutUrl(place);
+        $('shortcutTitle').textContent=place.name;
+        shortcutLink.textContent=href;
+        shortcutLink.href=$('openShortcut').href=href;
+        $('shortcutStatus').textContent='';
+        $('shortcutCopy').hidden=true;
+        $('shareShortcut').hidden=!navigator.share;
+        dialog.close();
+        shortcut.showModal();
+    }
+    $('closeShortcut').onclick=()=>shortcut.close();
+    $('copyShortcut').onclick=async()=>{
+        try{
+            await navigator.clipboard.writeText(shortcutLink.href);
+            $('shortcutStatus').textContent=t('Länken har kopierats.','Link copied.');
+        }catch{
+            const field=$('shortcutCopy');
+            field.value=shortcutLink.href;
+            field.hidden=false;
+            field.focus();
+            field.select();
+            $('shortcutStatus').textContent=t('Kopiera den markerade länken.','Copy the selected link.');
+        }
+    };
+    $('shareShortcut').onclick=async()=>{
+        try{
+            await navigator.share({title:$('shortcutTitle').textContent,url:shortcutLink.href});
+        }catch(error){
+            if(error.name!=='AbortError')$('copyShortcut').click();
+        }
+    };
     function apply(state){
         revision=state.revision;
         places=state.places;

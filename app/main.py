@@ -9,8 +9,8 @@ import imagery
 import polars as pl
 import uvicorn
 import voice
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from favorites import router as favorites_router
 from feeds import Feeds
@@ -18,6 +18,7 @@ from departures import TTL
 from history import replay
 from journeys import distance, parse_intent, search, suggested_lines
 from pydantic import BaseModel, Field
+from shortcuts import manifest, next_departures
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from timetable import TZ
@@ -45,6 +46,42 @@ def timetable_error(ui):
 @app.get("/")
 def index():
     return FileResponse(static / "index.html")
+
+
+@app.get("/next")
+def next_page():
+    return FileResponse(static / "next.html")
+
+
+@app.get("/next.webmanifest")
+def next_manifest(
+    stop: str = Query(min_length=1, max_length=120),
+    to: str = Query("", max_length=120),
+    name: str = Query("", max_length=50),
+    lang: UILanguage = "sv",
+):
+    return JSONResponse(
+        manifest(stop, to, name, lang), media_type="application/manifest+json"
+    )
+
+
+@app.get("/api/next")
+def next_stop(
+    stop: str = Query(min_length=1, max_length=120),
+    to: str = Query("", max_length=120),
+    ui: UILanguage = "sv",
+):
+    if not feeds.table:
+        raise timetable_error(ui)
+    result = next_departures(feeds, stop, to, int(time.time()), ui)
+    if result is None:
+        raise HTTPException(
+            404,
+            "Hållplatsen finns inte i tidtabellen."
+            if ui == "sv"
+            else "Stop not found in the timetable.",
+        )
+    return result
 
 
 @app.get("/health")

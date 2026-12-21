@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#132f30">
+  <link rel="icon" type="image/png" sizes="192x192" href="static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="static/icons/apple-touch-icon.png">
   <title>Transitmap · Stockholm</title>
   <script>if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/' + location.search)</script>
   <link rel="stylesheet" href="static/vendor/leaflet.css">
@@ -188,6 +190,25 @@
     <p><b data-en="Save to your home screen">Spara på hemskärmen</b></p>
     <p><b>iPhone</b> · <span data-en="In Safari, tap Share → Add to Home Screen.">I Safari, tryck på Dela → Lägg till på hemskärmen.</span></p>
     <p><b>Android</b> · <span data-en="In Chrome, tap ⋮ → Add to Home screen → Create shortcut.">I Chrome, tryck på ⋮ → Lägg till på startskärmen → Skapa genväg.</span></p>
+  </dialog>
+  <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
+    <div class="favorite-head">
+      <strong id="shortcutTitle"></strong>
+      <button id="closeShortcut" aria-label="Stäng" data-en-label="Close" autofocus>×</button>
+    </div>
+    <a id="shortcutLink"></a>
+    <p data-en="The link opens the next departures from the stop directly, without the map.">Länken visar nästa avgångar från hållplatsen direkt, utan kartan.</p>
+    <div class="journey-actions">
+      <a id="openShortcut" class="shortcut-open" data-en="Open">Öppna</a>
+      <button id="copyShortcut" data-en="Copy link">Kopiera länk</button>
+      <button id="shareShortcut" data-en="Share" hidden>Dela</button>
+    </div>
+    <small id="shortcutStatus" role="status"></small>
+    <input id="shortcutCopy" readonly hidden aria-label="Genvägslänk" data-en-label="Shortcut link">
+    <p><b data-en="Add to your home screen">Lägg till på hemskärmen</b></p>
+    <p data-en="Tap Open first, then add the page that opens.">Tryck först på Öppna och lägg sedan till sidan som öppnas.</p>
+    <p><b>iPhone</b> · <span data-en="In Safari, tap Share → Add to Home Screen.">I Safari, tryck på Dela → Lägg till på hemskärmen.</span></p>
+    <p><b>Android</b> · <span data-en="In Chrome, tap ⋮ → Add to Home screen → Install.">I Chrome, tryck på ⋮ → Lägg till på startskärmen → Installera.</span></p>
   </dialog>
   <dialog id="favoriteDialog" aria-labelledby="favoriteTitle">
     <div class="favorite-head">

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#132f30">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta id="appTitle" name="apple-mobile-web-app-title" content="Transitmap">
+  <link rel="apple-touch-icon" href="static/icons/apple-touch-icon.png">
+  <link rel="icon" href="static/icons/icon-192.png">
+  <title>Nästa avgång · Transitmap</title>
+  <script>
+    'use strict';
+    const params=new URLSearchParams(location.search);
+    const ui=params.get('lang')==='en'?'en':'sv';
+    const t=(swedish,english)=>ui==='sv'?swedish:english;
+    const stop=(params.get('stop')||'').trim(),to=(params.get('to')||'').trim();
+    const label=(params.get('name')||'').trim();
+    function load(){
+        const url=new URL('api/next',location.href);
+        url.searchParams.set('stop',stop);
+        if(to)url.searchParams.set('to',to);
+        url.searchParams.set('ui',ui);
+        return fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)}).then(async res=>{
+            const body=await res.json().catch(()=>({}));
+            if(!res.ok){
+                const error=new Error(typeof body.detail==='string'?body.detail:t('Tjänsten är inte tillgänglig. Försök igen.','Service unavailable. Try again.'));
+                error.status=res.status;
+                throw error;
+            }
+            return body;
+        },()=>{throw new Error(t('Kunde inte nå tjänsten. Försök igen.','Could not reach the service. Try again.'));});
+    }
+    const first=stop?load():null;
+    first?.catch(()=>{});
+    if(stop){
+        const manifest=document.createElement('link');
+        manifest.rel='manifest';
+        manifest.href='next.webmanifest'+location.search;
+        document.head.append(manifest);
+    }
+  </script>
+  <style>
+    :root{color:#132f30;background:#f1f5f4;font:16px/1.35 Inter,system-ui,sans-serif;--ink:#132f30;--mint:#b9f260;--muted:#4d6662}
+    body{margin:0;min-height:100dvh;display:flex;flex-direction:column}
+    header{background:var(--ink);color:white;padding:calc(16px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 16px max(18px,env(safe-area-inset-left))}
+    h1{margin:0;font-size:24px;line-height:1.2;overflow-wrap:anywhere}
+    header p{margin:4px 0 0;color:#cfe0dc;font-size:14px;overflow-wrap:anywhere}
+    main{flex:1;padding:12px max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left))}
+    #status:not(:empty){margin:4px 4px 12px;font-weight:600}
+    ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+    li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;background:white;border-radius:14px;padding:12px 14px;box-shadow:0 1px 3px #142f4018}
+    .badge{min-width:30px;padding:6px 8px;border-radius:9px;text-align:center;font-weight:800;color:white;background:var(--ink)}
+    .info b{display:block;overflow-wrap:anywhere}
+    .info small,.when small{display:block;color:var(--muted);font-size:13px;font-weight:400}
+    .when{text-align:right;font-weight:800;font-size:20px;white-space:nowrap}
+    .late{color:#ad252a}
+    li.first{padding:18px 16px;border:2px solid var(--mint)}
+    li.first .when{font-size:34px;line-height:1.1}
+    li.first .info b{font-size:19px}
+    li.first .badge{font-size:19px;padding:8px 10px}
+    footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));font-size:14px;color:var(--muted)}
+    #updated{flex:1;min-width:140px;padding-left:4px}
+    footer button,footer a{min-height:44px;display:inline-grid;place-items:center;padding:0 14px;border-radius:12px;font:inherit;font-weight:600;color:var(--ink);background:white;border:1px solid #cddbd6;text-decoration:none}
+    footer button:disabled{opacity:.6}
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="title">Nästa avgång</h1>
+    <p id="route"></p>
+  </header>
+  <main>
+    <p id="status" role="status">Hämtar avgångar…</p>
+    <ol id="rows" aria-live="polite"></ol>
+  </main>
+  <footer>
+    <span id="updated"></span>
+    <button id="refresh" type="button">Uppdatera</button>
+    <a id="mapLink" href="./">Karta</a>
+  </footer>
+  <script>
+    'use strict';
+    const $=id=>document.getElementById(id);
+    const modes={bus:t('Buss','Bus'),metro:t('Tunnelbana','Metro'),train:t('Tåg','Train'),tram:t('Spårvagn','Tram'),ferry:t('Båt','Ferry')};
+    const colors={bus:'#deac14',metro:'#132f30',train:'#703cbc',tram:'#a5500e',ferry:'#008781'};
+    const metroLines=new Map([['10','#1762bb'],['11','#1762bb'],['13','#c62034'],['14','#c62034'],['17','#007944'],['18','#007944'],['19','#007944']]);
+    const clock=(stamp,seconds=false)=>new Date(stamp*1000).toLocaleTimeString('sv-SE',
+        {timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit',...(seconds?{second:'2-digit'}:{})});
+    let data=null,skew=0,busy=false,retry;
+    const name=label||(to?stop+' → '+to:stop)||t('Nästa avgång','Next departure');
+    document.documentElement.lang=ui;
+    document.title=name+' · Transitmap';
+    $('appTitle').content=name;
+    $('title').textContent=name;
+    $('route').textContent=stop?(to?t('Från ','From ')+stop+t(' till ',' to ')+to:t('Avgångar från ','Departures from ')+stop):'';
+    $('refresh').textContent=t('Uppdatera','Refresh');
+    $('mapLink').textContent=t('Karta','Map');
+    const mapUrl=new URL('./',location.href);
+    if(stop && to){
+        mapUrl.searchParams.set('from',stop);
+        mapUrl.searchParams.set('to',to);
+    }
+    if(ui==='en')mapUrl.searchParams.set('lang','en');
+    $('mapLink').href=mapUrl.href;
+    function node(tag,text,cls){
+        const el=document.createElement(tag);
+        if(text)el.textContent=text;
+        if(cls)el.className=cls;
+        return el;
+    }
+    function left(stamp){
+        const seconds=stamp-(Date.now()/1000+skew);
+        return seconds<60?t('Nu','Now'):Math.floor(seconds/60)+' min';
+    }
+    function render(){
+        if(!data)return;
+        const list=$('rows');
+        list.replaceChildren();
+        data.rows.forEach((r,i)=>{
+            const leaves=r.expected||r.dep;
+            const item=node('li','',i===0?'first':'');
+            const badge=node('span',r.line||'?','badge');
+            const color=r.mode==='metro'?metroLines.get(String(r.line)):colors[r.mode];
+            if(color)badge.style.background=color;
+            if(r.mode==='bus')badge.style.color='#252000';
+            badge.setAttribute('aria-label',(modes[r.mode]||t('Linje','Line'))+' '+r.line);
+            const info=node('span','','info');
+            info.append(node('b',r.destination||''));
+            const details=[modes[r.mode]||t('Linje','Line')];
+            if(r.stop_name && r.stop_name!==data.stop)details.push(t('från ','from ')+r.stop_name);
+            if(r.platform)details.push(t('läge ','platform ')+r.platform);
+            if(r.arrival && r.target_name)details.push(t('framme ','arrives ')+clock(r.arrival)+(r.target_name!==data.destination?' '+r.target_name:''));
+            info.append(node('small',details.join(' · ')));
+            const when=node('span',left(leaves),'when');
+            const late=r.expected && r.expected-r.dep>=60;
+            const note=node('small',clock(leaves)+(r.expected?(late?' · +'+Math.round((r.expected-r.dep)/60)+' min':' · '+t('realtid','live')):''),late?'late':'');
+            when.append(note);
+            item.append(badge,info,when);
+            list.append(item);
+        });
+        $('status').textContent=!data.rows.length || data.changes?data.message:'';
+    }
+    async function update(pending){
+        if(!stop){
+            $('status').textContent=t('Länken saknar hållplats. Skapa den från Favoriter i kartan.','The link has no stop. Create it from Favorites on the map.');
+            return;
+        }
+        if(busy)return;
+        busy=true;
+        clearTimeout(retry);
+        $('refresh').disabled=true;
+        try{
+            data=await (pending||load());
+            skew=data.now-Date.now()/1000;
+            render();
+            $('updated').textContent=t('Uppdaterad ','Updated ')+clock(data.now,true);
+        }catch(error){
+            $('status').textContent=error.message;
+            if(error.status===503)retry=setTimeout(update,3000);
+        }finally{
+            busy=false;
+            $('refresh').disabled=false;
+        }
+    }
+    $('refresh').onclick=()=>update();
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
+    window.addEventListener('pageshow',e=>{if(e.persisted)update();});
+    setInterval(()=>{if(!document.hidden)update();},20000);
+    setInterval(()=>{if(!document.hidden)render();},10000);
+    update(first);
+  </script>
+</body>
+</html>

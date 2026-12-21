@@ -63,7 +63,12 @@ dialog button,#saveStop{min-width:44px;min-height:44px}
 #journeyDialog p{font-size:14px;margin:12px 0 0}
 #journeyDialog .journey-actions{margin-top:12px}
 #copyStatus:not(:empty){display:block;color:#006956;margin-top:8px}
-#manualCopy{width:100%;font-size:16px}
+#manualCopy,#shortcutCopy{width:100%;font-size:16px}
+#shortcutLink{color:#006956;font-weight:650;overflow-wrap:anywhere}
+#shortcutDialog p{font-size:14px;margin:12px 0 0}
+#shortcutDialog .journey-actions{margin-top:12px}
+#shortcutStatus:not(:empty){display:block;color:#006956;margin-top:8px}
+.shortcut-open{display:flex;align-items:center;justify-content:center;flex:auto;padding:10px 6px;border-radius:8px;background:#006956;color:white;font-weight:650;text-decoration:none}
 #addFavorite,#saveFavorite{background:var(--ink);color:white}
 #addFavorite,#saveStop{width:100%}
 #favoritePicker .save-fields:not([hidden]){display:block;width:100%;margin-bottom:6px;background:#edf5f2;color:#006956;overflow-wrap:anywhere}
@@ -75,6 +80,7 @@ dialog button,#saveStop{min-width:44px;min-height:44px}
 #confirmDelete{background:#ad252a;color:white}
 #deletePrompt{overflow-wrap:anywhere}
 .favorite-row .favorite-edit{font-size:20px}
+.favorite-row .favorite-link{font-size:20px;color:#006956}
 #favoriteDialog small{display:block;font-weight:400;margin-top:5px}
 #favoriteDialog>small:last-child{margin-top:14px}
 #favoriteEditor{background:transparent;padding:0;border:0;box-shadow:none}

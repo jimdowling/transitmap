@@ -312,6 +312,45 @@ test('a favorite saved from a stop sends its stop name as the destination',async
     assert.ok(!JSON.stringify(calls).includes('Work'));
 });
 
+test('each favorite offers a next-departures link for the home screen',async t=>{
+    const places=[
+        {name:'Work',lat:59.32,lon:18.07,stop:'Slussen',destination:null,meters:0},
+        {name:'Hem & bort',lat:59.3429,lon:18.0491,stop:'Odenplan',destination:'T-Centralen',meters:0}
+    ];
+    const {w,$}=page(t,'en',url=>url==='/api/favorites'?{revision:1,places}:[],w=>{
+        enableDialog(w);
+        w.navigator.clipboard={writeText:async text=>{w.copied=text;}};
+    },read('favorites.js'));
+    await settle();
+    $('favorites').click();
+    await settle();
+    const links=$('favoriteList').querySelectorAll('.favorite-link');
+    assert.equal(links.length,2);
+    assert.equal(links[0].getAttribute('aria-label'),'Home screen Work');
+    links[0].click();
+    assert.equal($('favoriteDialog').open,false);
+    assert.equal($('shortcutDialog').open,true);
+    assert.equal($('shortcutTitle').textContent,'Work');
+    assert.equal($('shortcutLink').href,'https://example.test/next?stop=Slussen&name=Work&lang=en');
+    assert.equal($('openShortcut').href,$('shortcutLink').href);
+    assert.equal($('openShortcut').textContent,'Open');
+    $('copyShortcut').click();
+    await settle();
+    assert.equal(w.copied,$('shortcutLink').href);
+    assert.equal($('shortcutStatus').textContent,'Link copied.');
+    $('closeShortcut').click();
+    $('favorites').click();
+    await settle();
+    $('favoriteList').querySelectorAll('.favorite-link')[1].click();
+    const url=new w.URL($('shortcutLink').href);
+    assert.equal(url.pathname,'/next');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+        stop:'Odenplan',to:'T-Centralen',name:'Hem & bort',lang:'en'
+    });
+    assert.equal($('shortcutStatus').textContent,'');
+});
+
+
 test('each delay filter selects only its band and recovers when data arrives',t=>{
     const {w,$}=page(t,'en',()=>[],()=>{},`
         window.updateVehicles=delays=>{
