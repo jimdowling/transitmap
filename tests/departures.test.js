@@ -326,7 +326,7 @@ test('each favorite offers a next-departures link for the home screen',async t=>
     await settle();
     const links=$('favoriteList').querySelectorAll('.favorite-link');
     assert.equal(links.length,2);
-    assert.equal(links[0].getAttribute('aria-label'),'Home screen Work');
+    assert.equal(links[0].getAttribute('aria-label'),'Link to Work');
     links[0].click();
     assert.equal($('favoriteDialog').open,false);
     assert.equal($('shortcutDialog').open,true);

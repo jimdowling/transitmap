@@ -294,6 +294,10 @@ def delay_totals(ui: UILanguage = "sv"):
     )
 
 
+def loading(detail):
+    return {"loading": True, "detail": detail, "routes": [], "rows": []}
+
+
 @app.get("/api/replay")
 def replay_day(
     day: date | None = None,
@@ -309,9 +313,8 @@ def replay_day(
     if view in ("stations", "station_routes"):
         store = feeds.history.store
         if not store or store.summary is None:
-            raise HTTPException(
-                503, "Läser in hållplatser…" if ui == "sv" else "Loading stops…"
-            )
+            # Still warming up: 200 with loading, so the page retries quietly.
+            return loading("Läser in hållplatser…" if ui == "sv" else "Loading stops…")
         updated, calls = store.summary
         kind = "routes" if view == "station_routes" else "stations"
         return dict(
@@ -324,8 +327,8 @@ def replay_day(
             400, "Välj ett trafikdygn." if ui == "sv" else "Choose a service date."
         )
     if not feeds.history.last_write:
-        raise HTTPException(
-            503, "Läser in historiken…" if ui == "sv" else "Loading departure history…"
+        return loading(
+            "Läser in historiken…" if ui == "sv" else "Loading departure history…"
         )
     if (view == "trips" and not (line and mode)) or (view == "journey" and not trip):
         raise HTTPException(

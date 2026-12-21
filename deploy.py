@@ -3,10 +3,13 @@ import tempfile
 from pathlib import Path
 
 from cluster_lines import install
-from download_landmateriet import MANIFEST, verify
+import download_landmateriet
+from download_landmateriet import MANIFEST
 
 ROOT = Path(__file__).resolve().parent
 NAME = "transitmap"
+# Resources/transitmap holds the repository; the app runs from its own folder.
+APP_DIR = "transitmap-app"
 
 
 def upload_imagery(ds, files):
@@ -29,10 +32,20 @@ def upload_imagery(ds, files):
     ds.upload(str(MANIFEST), folder, overwrite=True)
 
 
+def check_photos():
+    # The app reads the photos in place from Resources/transitmap/landmateriet.
+    # Sizes only: download_landmateriet.py checks SHA-256 when it fetches.
+    for path, (size, _) in download_landmateriet.sheets().items():
+        if not path.is_file() or path.stat().st_size != size:
+            raise SystemExit(
+                f"Missing or incomplete: {path}. Run python download_landmateriet.py first."
+            )
+
+
 def deploy(project):
     ds = project.get_dataset_api()
     with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp) / NAME
+        folder = Path(tmp) / APP_DIR
         src = ROOT / "app"
         folder.mkdir()
         for module in src.glob("*.py"):
@@ -46,18 +59,21 @@ def deploy(project):
         app = apps.create_app(
             name=NAME,
             app_kind="CUSTOM",
-            app_path="Resources/transitmap/main.py",
+            app_path=f"Resources/{APP_DIR}/main.py",
             environment=NAME,
             entrypoint_command="python main.py",
             app_port=8080,
-            memory=8192,
-            cores=4,
+            memory=4096,
+            cores=2,
             db_access=True,
             sign_identity=True,
             overwrite=app is not None,
             idle_scale_to_zero=False,
             readiness_probe_path="/health",
         )
+    # On Hopsworks where app.run() from a shared folder is refused (403, 130118),
+    # deploy with the CLI instead:
+    #   hops app deploy transitmap <app dir> --env <env> --replace --check api/stations
     if app.serving:
         app.redeploy()
     else:
@@ -71,7 +87,7 @@ def main():
         or not (ROOT / "app/static/vendor/leaflet.js").is_file()
     ):
         raise SystemExit("Run bash build.sh first.")
-    files = verify()
+    check_photos()
     import hopsworks
 
     from register_whisper import register
@@ -81,7 +97,6 @@ def main():
         str(ROOT / "cluster_lines.py"), "Resources", overwrite=True
     )
     install(project)
-    upload_imagery(project.get_dataset_api(), files)
     register(project)
     envs = project.get_environment_api()
     if envs.get_environment(NAME) is None:

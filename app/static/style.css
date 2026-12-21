@@ -80,7 +80,7 @@ dialog button,#saveStop{min-width:44px;min-height:44px}
 #confirmDelete{background:#ad252a;color:white}
 #deletePrompt{overflow-wrap:anywhere}
 .favorite-row .favorite-edit{font-size:20px}
-.favorite-row .favorite-link{font-size:20px;color:#006956}
+.favorite-row .favorite-link{background:#edf5f2;color:#006956;padding:6px 10px;font-size:14px;font-weight:600;white-space:nowrap}
 #favoriteDialog small{display:block;font-weight:400;margin-top:5px}
 #favoriteDialog>small:last-child{margin-top:14px}
 #favoriteEditor{background:transparent;padding:0;border:0;box-shadow:none}

@@ -8,15 +8,34 @@ function setupFavorites(){
     const pins=L.layerGroup().addTo(map);
     const migrate=$('importFavorites');
     let places=[],draft,original,revision=null,saving=false,sequence=0;
-    let legacy=[];
-    try{
-        const saved=JSON.parse(localStorage.getItem(key)||'[]');
-        legacy=saved.filter(p=>p && typeof p.name==='string' && p.name.trim() &&
-            Number.isFinite(p.lat) && Math.abs(p.lat)<=90 &&
-            Number.isFinite(p.lon) && Math.abs(p.lon)<=180 &&
-            typeof p.stop==='string' && Number.isFinite(p.meters));
-    }catch{}
+    // Signed-in project members save on the server; public visitors (403) in this browser.
+    let local=false;
+    const valid=p=>p && typeof p.name==='string' && p.name.trim() &&
+        Number.isFinite(p.lat) && Math.abs(p.lat)<=90 &&
+        Number.isFinite(p.lon) && Math.abs(p.lon)<=180 &&
+        typeof p.stop==='string' && Number.isFinite(p.meters);
+    function readLocal(){
+        try{
+            const saved=JSON.parse(localStorage.getItem(key)||'[]');
+            return Array.isArray(saved)?saved.filter(valid):[];
+        }catch{return [];}
+    }
+    let legacy=readLocal();
     migrate.hidden=!legacy.length;
+    function useLocal(){
+        local=true;
+        migrate.hidden=true;
+        const note=dialog.querySelector('small[data-en="Favorites are saved in Transitmap."]');
+        if(note)note.textContent=t('Favoriter sparas i den här webbläsaren.','Favorites are saved in this browser.');
+    }
+    async function store(next){
+        if(local){
+            localStorage.setItem(key,JSON.stringify(next));
+            return {revision:(revision||0)+1,places:next};
+        }
+        return request('favorites',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({revision,places:next})});
+    }
     const point=p=>L.latLng(p.lat,p.lon);
     function choose(place,destination=false){
         if(replaying)return;
@@ -59,9 +78,9 @@ function setupFavorites(){
                 to.onclick=()=>choose(place,true);
                 row.append(to);
             }
-            const link=node('button','⤓','favorite-link');
-            link.title=t('Länk och hemskärm','Link and home screen');
-            link.setAttribute('aria-label',t('Hemskärm ','Home screen ')+place.name);
+            const link=node('button',t('Länk','Link'),'favorite-link');
+            link.title=t('Dela länk eller spara på hemskärmen','Share link or save to home screen');
+            link.setAttribute('aria-label',t('Länk till ','Link to ')+place.name);
             link.onclick=()=>openShortcut(place);
             row.append(link);
             const edit=node('button','✎','favorite-edit');
@@ -126,10 +145,15 @@ function setupFavorites(){
     async function load(){
         if(saving || (dialog.open && picker.hidden))return;
         const id=++sequence;
+        const show=state=>{if(id===sequence && (!dialog.open || !picker.hidden))apply(state);};
+        if(local)return show({revision:revision||0,places:readLocal()});
         try{
-            const state=await request('favorites');
-            if(id===sequence && (!dialog.open || !picker.hidden))apply(state);
-        }catch{
+            show(await request('favorites'));
+        }catch(error){
+            if(error.status===403){
+                useLocal();
+                return show({revision:0,places:readLocal()});
+            }
             if(id===sequence)warning.textContent=t('Kunde inte hämta favoriter.','Could not load favorites.');
         }
     }
@@ -138,8 +162,7 @@ function setupFavorites(){
         saving=true;
         sequence++;
         try{
-            apply(await request('favorites',{method:'POST',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({revision,places:next})}));
+            apply(await store(next));
             if(keepOpen && dialog.open)showPicker(false);
             else dialog.close();
             return true;

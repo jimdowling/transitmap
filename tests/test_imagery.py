@@ -28,7 +28,7 @@ def test_offline_stockholm_tiles(tmp_path, monkeypatch):
     monkeypatch.setattr(imagery, "credentials", offline)
     monkeypatch.setattr(imagery, "catalog", offline)
     monkeypatch.setenv("HOPSFS_DIR_PATH", str(tmp_path))
-    folder = tmp_path / "Resources" / "landmateriet"
+    folder = tmp_path / "Resources" / "transitmap" / "landmateriet"
     folder.mkdir(parents=True)
     box = (672500, 6580000, 675000, 6582500)
     path = folder / "odenplan.tif"

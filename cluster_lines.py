@@ -7,7 +7,7 @@ def install(project):
     job = api.get_job(name)
     if job is None:
         config = api.get_configuration("PYSPARK")
-        config["appPath"] = f"/Projects/{project.name}/Resources/cluster_lines.py"
+        config["appPath"] = f"/Projects/{project.backing_name}/Resources/cluster_lines.py"
         config["environmentName"] = "spark-feature-pipeline"
         job = api.create_job(name=name, config=config)
     if not job.job_schedule:

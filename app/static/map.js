@@ -656,9 +656,13 @@ async function request(path,options){
     }
     if(!res.ok){
         const body=await res.json().catch(()=>({}));
-        throw new Error(typeof body.detail==='string'?body.detail:t('Tjänsten är inte tillgänglig. Försök igen.','Service unavailable. Try again.'));
+        const error=new Error(typeof body.detail==='string'?body.detail:t('Tjänsten är inte tillgänglig. Försök igen.','Service unavailable. Try again.'));
+        error.status=res.status;
+        throw error;
     }
-    return res.json().catch(()=>{throw new Error(t('Kunde inte läsa svaret. Försök igen.','Could not read the response. Try again.'));});
+    const body=await res.json().catch(()=>{throw new Error(t('Kunde inte läsa svaret. Försök igen.','Could not read the response. Try again.'));});
+    if(body && body.loading===true)throw new Error(body.detail);
+    return body;
 }
 async function nearby(){
     if(replaying || document.hidden || !snapshot || snapshot.live)return;

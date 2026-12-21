@@ -58,7 +58,7 @@ def archive():
 @lru_cache(maxsize=1)
 def _archive(minute):
     mount = os.getenv("HOPSFS_DIR_PATH")
-    root = Path(mount) / "Resources" if mount else Path(__file__).resolve().parents[1]
+    root = Path(mount) / "Resources" / "transitmap" if mount else Path(__file__).resolve().parents[1]
     folder = root / "landmateriet"
     try:
         items = json.loads((folder / "stockholm.json").read_text())
