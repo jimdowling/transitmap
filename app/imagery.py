@@ -141,7 +141,12 @@ def credentials():
             secrets = hopsworks.get_secrets_api()
             if not secrets.get_secret("LANTMATERIET_ORTHO"):
                 return None
-            user, key = json.loads(secrets.get("LANTMATERIET_ORTHO"))
+            value = secrets.get("LANTMATERIET_ORTHO")
+            try:
+                user, key = json.loads(value)
+            except (ValueError, TypeError):
+                # The secret holds the password alone; the username is a plain setting.
+                user, key = os.environ.get("LANTMATERIET_USER", "hopa0001"), value.strip()
             # Probe a Stockholm sheet without downloading the entire GeoTIFF.
             url = catalog(2253, 1204, int(time.time() // 86400))[-1][1]
             with requests.get(
