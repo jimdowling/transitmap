@@ -465,16 +465,24 @@ function updateDepartures(){
     if(question)ask(question.text,'',question.suggestion);
     else suggestLines();
 }
-async function fillFrom(point){
-    let rail;
-    try{({rail}=await stations());}
-    catch{return;}
-    if(autoPoint!==point || origin!==point)return;
-    let nearest='',distance=Infinity;
-    for(const [name,lat,lon] of rail){
+const railReach=1000;
+function closestStop(point,stops,limit=Infinity){
+    let nearest='',distance=limit;
+    for(const [name,lat,lon] of stops){
         const meters=point.distanceTo([lat,lon]);
         if(meters<distance){nearest=name;distance=meters;}
     }
+    return nearest;
+}
+async function fillFrom(point){
+    const current=()=>autoPoint===point && origin===point;
+    let nearest='';
+    try{
+        nearest=closestStop(point,(await stations()).rail,railReach);
+        // No metro or train station within reach: take the closest stop of any kind.
+        if(!nearest && current())nearest=closestStop(point,await boardingLocations());
+    }catch{return;}
+    if(!current())return;
     setFrom(nearest,!!nearest);
     if(!replaying)updateDepartures();
 }

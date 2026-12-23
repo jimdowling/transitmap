@@ -415,6 +415,30 @@ test('location selects the nearest rail stop for suggestions and destination sea
     assert.equal(calls.at(-1).body.automatic,false);
 });
 
+test('location selects the closest stop when no rail station is within 1 km',async t=>{
+    // One degree of latitude is about 111 km: 0.0081 is 900 m and 0.0099 is 1.1 km.
+    for(const [offset,expected] of [[.0081,'Rail'],[.0099,'Bus']]){
+        const calls=[];
+        const {$}=page(t,'sv',(url,body)=>{
+            if(url==='/api/stations')return {names:['Bus','Far bus','Rail'],rail:[['Rail',59.34+offset,18.05]]};
+            if(url==='/api/boarding-stops')return [
+                ['Far bus',59.345,18.05],['Bus',59.3405,18.05],['Rail',59.34+offset,18.05]
+            ];
+            if(url==='/api/suggestions')calls.push(body);
+            return [];
+        },allowLocation);
+        await settle();
+        await settle();
+        assert.equal($('fromStation').value,expected);
+        $('locate').click();
+        await settle();
+        await settle();
+        assert.equal($('fromStation').value,expected);
+        assert.equal(calls.at(-1).origin,expected);
+        assert.equal(calls.at(-1).automatic,true);
+    }
+});
+
 test('filter both fields locally and select a station by keyboard or click',async t=>{
     let reads=0;
     const {w,$}=page(t,'sv',url=>{
