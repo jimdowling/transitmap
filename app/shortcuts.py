@@ -37,7 +37,7 @@ def next_departures(feeds, stop, destination, now, ui="sv"):
         "destination": end or None,
         "message": result["message"],
         "changes": result.get("changes", 0),
-        "rows": [{k: row.get(k) for k in FIELDS} for row in result["rows"]],
+        "rows": [{k: row.get(k) for k in FIELDS} for row in result["rows"][:6]],
         "now": now,
     }
 

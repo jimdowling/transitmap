@@ -359,7 +359,7 @@ def suggested_lines(feeds, lat, lon, now, origin=None, automatic=False):
     for mode, line in ranked:
         diverse.setdefault(mode, (mode, line))
     choices = list(dict.fromkeys([*diverse.values(), *ranked]))
-    return [{"mode": mode, "line": line} for mode, line in choices[:3]]
+    return [{"mode": mode, "line": line} for mode, line in choices]
 
 
 def search(feeds, intent, lat, lon, now, ui="sv"):
@@ -556,7 +556,7 @@ def search(feeds, intent, lat, lon, now, ui="sv"):
         message = "Åt vilket håll vill du åka?" if sv else "Which direction?"
         rows = [next(r for r in rows if r["destination"] == d) for d in directions]
     return {
-        "rows": rows[:6],
+        "rows": rows,
         "choose": ask,
         "message": message,
     }

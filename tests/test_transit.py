@@ -1,3 +1,4 @@
+import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -449,9 +450,24 @@ def test_suggestions_prefer_different_modes(timetable):
         engine=Engine(),
     )
     options = suggested_lines(feeds, 59.3429, 18.0491, now)
-    assert [item["line"] for item in options] == ["4", "17", "40"]
+    assert [item["line"] for item in options] == ["4", "17", "40", "5", "6"]
     services = suggested_lines(feeds, 59.3429, 18.0491, now, "Odenplan")
     assert [(s["mode"], s["line"]) for s in services] == routes
+
+
+def test_search_returns_every_departure(timetable):
+    now = origin(date(2026, 12, 16))
+    table = copy.copy(timetable)
+    table.rows = pl.concat(
+        timetable.rows.with_columns(
+            trip_id=pl.col("trip_id") + f"-{i}", line=pl.lit(str(i))
+        )
+        for i in range(1, 11)
+    )
+    feeds = SimpleNamespace(table=table, engine=Engine(), sl=list)
+    intent = parse_intent("Far", None, table, origin="Odenplan")
+    rows = search(feeds, intent, 59.3429, 18.0491, now)["rows"]
+    assert {r["line"] for r in rows} == {str(i) for i in range(1, 11)}
 
 
 def test_late_departure_and_cancellation(timetable):

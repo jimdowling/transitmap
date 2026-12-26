@@ -140,57 +140,134 @@ function node(tag,text,cls) {
 function expand(open){
     $('panel').classList.toggle('collapsed',!open);
     $('toggle').setAttribute('aria-expanded',String(open));
-    if(!open)resetPanel();
+    if(!open && !place?.moved)place=null;
+    applyPanel();
 }
-// The grip on top of the panel: drag it up for more departures, double-click for the usual size.
-const panelMin=120,panelStep=40;
+// Where the user put the panel: the title bar moves it, the grips above and below resize it,
+// and a double-click on a grip restores the usual place and size.
+const panelMin=120,panelStep=40,panelEdge=8;
+let place=null;
+const clamp=(value,low,high)=>Math.max(low,Math.min(value,high));
 function panelCeiling(){
-    return (document.querySelector('header')?.getBoundingClientRect().bottom||0)+8;
+    return (document.querySelector('header')?.getBoundingClientRect().bottom||0)+panelEdge;
 }
-function sizePanel(top){
-    const panel=$('panel'),box=panel.getBoundingClientRect();
+function applyPanel(){
+    const panel=$('panel'),style=panel.style;
+    if(!place){
+        for(const key of ['boxSizing','left','right','top','bottom','height','maxHeight'])style[key]='';
+        return;
+    }
+    const ceiling=panelCeiling(),floor=innerHeight-panelEdge;
+    const folded=panel.classList.contains('collapsed') && $('toggle').offsetWidth;
+    const height=place.height && !folded?Math.min(Math.max(place.height,panelMin),floor-ceiling)+'px':'';
+    Object.assign(style,{boxSizing:height && 'border-box',height,maxHeight:height});
     const parent=(panel.offsetParent||document.body).getBoundingClientRect();
-    top=Math.max(panelCeiling(),Math.min(top,box.bottom-panelMin));
-    Object.assign(panel.style,{boxSizing:'border-box',top:`${top-parent.top}px`,bottom:'auto',height:`${box.bottom-top}px`,maxHeight:`${box.bottom-top}px`});
+    Object.assign(style,{
+        left:clamp(place.left,panelEdge,Math.max(panelEdge,innerWidth-panelEdge-panel.offsetWidth))-parent.left+'px',
+        top:clamp(place.top,ceiling,Math.max(ceiling,floor-panel.offsetHeight))-parent.top+'px',
+        right:'auto',bottom:'auto'
+    });
+    positionStops();
 }
 function resetPanel(){
-    for(const key of ['boxSizing','top','bottom','height','maxHeight'])$('panel').style[key]='';
+    place=null;
+    applyPanel();
 }
-$('grip').addEventListener('pointerdown',down=>{
-    if(down.button)return;
-    down.preventDefault();
-    if($('panel').classList.contains('collapsed'))expand(true);
-    const grip=$('grip'),offset=down.clientY-$('panel').getBoundingClientRect().top;
-    const move=e=>sizePanel(e.clientY-offset);
-    const end=()=>{
-        for(const [type,fn] of [['pointermove',move],['pointerup',end],['pointercancel',end]])grip.removeEventListener(type,fn);
-        if(boardingStops.size)fitStops();
-    };
-    grip.setPointerCapture?.(down.pointerId);
-    grip.addEventListener('pointermove',move);
-    grip.addEventListener('pointerup',end);
-    grip.addEventListener('pointercancel',end);
-});
-$('grip').addEventListener('keydown',e=>{
-    const step={ArrowUp:-panelStep,ArrowDown:panelStep}[e.key];
-    if(!step)return;
-    e.preventDefault();
-    if($('panel').classList.contains('collapsed'))expand(true);
-    sizePanel($('panel').getBoundingClientRect().top+step);
-});
-$('grip').addEventListener('dblclick',resetPanel);
-window.addEventListener('resize',()=>{
-    if($('panel').style.height)sizePanel($('panel').getBoundingClientRect().top);
-});
+function movePanel(box,dx,dy){
+    place={...place,left:box.left+dx,top:box.top+dy,moved:true};
+    applyPanel();
+}
+function growUp(box,dx,dy){
+    const top=clamp(box.top+dy,panelCeiling(),box.bottom-panelMin);
+    place={...place,left:box.left,top,height:box.bottom-top};
+    applyPanel();
+}
+function growDown(box,dx,dy){
+    const bottom=clamp(box.bottom+dy,box.top+panelMin,innerHeight-panelEdge);
+    place={...place,left:box.left,top:box.top,height:bottom-box.top};
+    applyPanel();
+}
+function dragPanel(handle,slack,change,open){
+    handle.addEventListener('pointerdown',down=>{
+        if(down.button || down.isPrimary===false)return;
+        let box;
+        const move=e=>{
+            if(e.pointerId!==down.pointerId)return;
+            const dx=e.clientX-down.clientX,dy=e.clientY-down.clientY;
+            if(!box){
+                if(Math.hypot(dx,dy)<=slack)return;
+                if(open && $('panel').classList.contains('collapsed'))expand(true);
+                box=$('panel').getBoundingClientRect();
+                handle.setPointerCapture?.(down.pointerId);
+                $('panel').classList.add('dragging');
+            }
+            change(box,dx,dy);
+        };
+        const end=e=>{
+            if(e.pointerId!==down.pointerId)return;
+            for(const [type,fn] of [['pointermove',move],['pointerup',end],['pointercancel',end]])window.removeEventListener(type,fn);
+            if(!box)return;
+            $('panel').classList.remove('dragging');
+            // A drag that starts on a button in the title bar must not press it.
+            const swallow=event=>{event.stopPropagation();event.preventDefault();};
+            handle.addEventListener('click',swallow,true);
+            setTimeout(()=>handle.removeEventListener('click',swallow,true),50);
+            if(boardingStops.size)fitStops();
+        };
+        window.addEventListener('pointermove',move);
+        window.addEventListener('pointerup',end);
+        window.addEventListener('pointercancel',end);
+    });
+}
+dragPanel(document.querySelector('#panel .cap'),5,movePanel);
+for(const [id,grow] of [['grip',growUp],['stretch',growDown]]){
+    dragPanel($(id),0,grow,true);
+    $(id).addEventListener('dblclick',resetPanel);
+    // Arrow keys resize; sideways, or with Shift, they move the panel.
+    $(id).addEventListener('keydown',e=>{
+        const step={ArrowUp:[0,-panelStep],ArrowDown:[0,panelStep],ArrowLeft:[-panelStep,0],ArrowRight:[panelStep,0]}[e.key];
+        if(!step)return;
+        e.preventDefault();
+        if($('panel').classList.contains('collapsed'))expand(true);
+        (step[0] || e.shiftKey?movePanel:grow)($('panel').getBoundingClientRect(),...step);
+    });
+}
+window.addEventListener('resize',applyPanel);
+if(window.ResizeObserver)new ResizeObserver(()=>{if(place)applyPanel();}).observe($('panel'));
 // Live and replay lay the panel out differently: each starts at its usual size.
 let panelReplay=document.body.classList.contains('replaying');
 new MutationObserver(()=>{
     const now=document.body.classList.contains('replaying');
     if(now!==panelReplay){panelReplay=now;resetPanel();}
 }).observe(document.body,{attributeFilter:['class']});
+// The part of the map that the panel leaves free.
+function openMap(panel,frame,top){
+    const {left,right}=frame;
+    if(!place){
+        const side=right-panel.right>180;
+        return {left:side?panel.right:left,right,top,bottom:side?frame.bottom-55:panel.top};
+    }
+    const floor=frame.bottom-20;
+    const size=a=>Math.max(0,a.right-a.left)*Math.max(0,a.bottom-a.top);
+    return [
+        {left:panel.right,right,top,bottom:floor},
+        {left,right:panel.left,top,bottom:floor},
+        {left,right,top,bottom:panel.top},
+        {left,right,top:Math.max(top,panel.bottom),bottom:floor}
+    ].reduce((best,area)=>size(area)>size(best)?area:best);
+}
 function revealOrigin(){
     if(!$('toggle').offsetWidth || $('panel').classList.contains('collapsed'))return;
     const panel=$('panel').getBoundingClientRect();
+    if(place){
+        const frame=$('map').getBoundingClientRect();
+        const area=openMap(panel,frame,frame.top+90);
+        map.panInside(origin,{
+            paddingTopLeft:[area.left-frame.left+30,area.top-frame.top],
+            paddingBottomRight:[frame.right-area.right+30,frame.bottom-area.bottom+35]
+        });
+        return;
+    }
     const side=innerWidth-panel.right>250;
     map.panInside(origin,{
         paddingTopLeft:[side?panel.right+35:30,90],
@@ -205,18 +282,16 @@ function fitStops(selected){
     if(replaying || !boardingStops.size)return;
     const panel=$('panel').getBoundingClientRect();
     const frame=$('map').getBoundingClientRect();
-    const side=frame.right-panel.right>180;
-    const left=side?panel.right:frame.left;
-    const top=Math.max($('mapTools').getBoundingClientRect().bottom,$('showLine').getBoundingClientRect().bottom);
-    const bottom=side?frame.bottom-55:panel.top;
+    const {left,right,top,bottom}=openMap(panel,frame,
+        Math.max($('mapTools').getBoundingClientRect().bottom,$('showLine').getBoundingClientRect().bottom));
     const stops=[...boardingStops.values()];
-    const points=selected?[selected.getLatLng()]:stops.map(s=>s.marker.getLatLng());
+    const points=selected?[selected.getLatLng()]:stops.slice(0,6).map(s=>s.marker.getLatLng());
     points.push(origin);
-    const margin=Math.min(104,(frame.right-left)/4);
+    const margin=Math.min(104,(right-left)/4);
     const above=Math.min(stops.length>1?60:100,(bottom-top)*0.4);
     map.fitBounds(points,{
         paddingTopLeft:[left-frame.left+margin,top-frame.top+above],
-        paddingBottomRight:[margin,frame.bottom-bottom+20],
+        paddingBottomRight:[frame.right-right+margin,frame.bottom-bottom+20],
         maxZoom:18,animate:false
     });
     const active=stops.find(s=>s.icon.classList.contains('selected'));
@@ -227,9 +302,9 @@ function fitStops(selected){
         const r=el.getBoundingClientRect();
         return r.left<box.right && r.right>box.left && r.top<box.bottom && r.bottom>box.top;
     });
-    if(overlap || box.top<top+4 || box.left<left || box.right>frame.right){
+    if(overlap || box.top<top+4 || box.left<left || box.right>right){
         const icon=active.icon.getBoundingClientRect();
-        label.classList.add(icon.left-left>frame.right-icon.right?'before-pin':'after-pin');
+        label.classList.add(icon.left-left>right-icon.right?'before-pin':'after-pin');
     }
 }
 map.on('resize',()=>fitStops());
@@ -297,7 +372,8 @@ function stopActions(el,station){
 function boardingStop(r,heading){
     const key=[r.stop_name,r.lat,r.lon].join('|');
     if(boardingStops.has(key))return boardingStops.get(key);
-    const letter=String.fromCharCode(65+boardingStops.size);
+    const index=boardingStops.size;
+    const letter=(index>25?String.fromCharCode(64+Math.floor(index/26)):'')+String.fromCharCode(65+index%26);
     const name=r.stop_name+(r.platform?' · '+r.platform:'');
     const icon=node('div','','stop-pin');
     const label=node('span','','stop-label');
@@ -918,6 +994,7 @@ function resetDepartures(text=''){
     $('query').value=text;
     $('query').setCustomValidity('');
     $('results').replaceChildren();
+    $('departures').scrollTop=0;
     message('');
     return ++pending;
 }
