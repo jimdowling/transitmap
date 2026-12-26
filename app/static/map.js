@@ -324,6 +324,22 @@ document.addEventListener('pointerdown',e=>{
 document.addEventListener('keydown',e=>{
     if(e.key==='Escape')stopMenu.hidePopover();
 });
+function stationMenu(station,x,y){
+    $('menuStation').textContent=station.stop_name;
+    const action=$('delayHistory');
+    action.onclick=()=>{
+        stopMenu.hidePopover();
+        map.fire('stopHistory',{station});
+    };
+    $('saveStop').onclick=()=>{
+        stopMenu.hidePopover();
+        map.fire('saveFavorite',{station});
+    };
+    if(!stopMenu.matches(':popover-open'))stopMenu.showPopover();
+    stopMenu.style.left=Math.max(8,Math.min(x,innerWidth-stopMenu.offsetWidth-8))+'px';
+    stopMenu.style.top=Math.max(8,Math.min(y,innerHeight-stopMenu.offsetHeight-8))+'px';
+    action.focus({preventScroll:true});
+}
 function stopActions(el,station){
     el.setAttribute('aria-haspopup','dialog');
     let timer,start,held=false;
@@ -331,22 +347,7 @@ function stopActions(el,station){
         clearTimeout(timer);
         if(replaying)return;
         const rect=el.getBoundingClientRect();
-        const x=event.clientX || rect.left+rect.width/2;
-        const y=event.clientY || rect.bottom;
-        $('menuStation').textContent=station.stop_name;
-        const action=$('delayHistory');
-        action.onclick=()=>{
-            stopMenu.hidePopover();
-            map.fire('stopHistory',{station});
-        };
-        $('saveStop').onclick=()=>{
-            stopMenu.hidePopover();
-            map.fire('saveFavorite',{station});
-        };
-        if(!stopMenu.matches(':popover-open'))stopMenu.showPopover();
-        stopMenu.style.left=Math.max(8,Math.min(x,innerWidth-stopMenu.offsetWidth-8))+'px';
-        stopMenu.style.top=Math.max(8,Math.min(y,innerHeight-stopMenu.offsetHeight-8))+'px';
-        action.focus({preventScroll:true});
+        stationMenu(station,event.clientX || rect.left+rect.width/2,event.clientY || rect.bottom);
     }
     el.oncontextmenu=e=>{
         e.preventDefault();
@@ -672,9 +673,26 @@ function pickAt(latlng){
     }).catch(()=>{});
 }
 map.on('click',e=>pickAt(e.latlng));
-map.on('contextmenu',e=>{
+map.on('contextmenu',async e=>{
     e.originalEvent?.preventDefault();
+    if(replaying)return;
+    if(!boardingPoints){
+        try{
+            const points=await boardingLocations();
+            boardingPoints=Array.isArray(points)?points:[];
+        }catch{ /* Without the stop list, the click is a plain place. */ }
+        if(replaying)return;
+    }
+    // Before pickAt, which can move and zoom the map.
+    const station=stationAt(e.latlng);
     pickAt(e.latlng);
+    if(e.propagatedFrom)return;
+    if(!station){
+        map.fire('savePlace',{latlng:e.latlng});
+        return;
+    }
+    const {lat,lng}=station.point;
+    stationMenu({stop_name:station.name,lat,lon:lng},e.originalEvent?.clientX||0,e.originalEvent?.clientY||0);
 });
 async function locate(automatic){
     const action=pending;

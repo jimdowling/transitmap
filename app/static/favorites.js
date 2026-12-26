@@ -282,9 +282,7 @@ function setupFavorites(){
         save([draft,...places.filter(p=>p!==original)]);
     };
     map.on('saveFavorite',({station})=>openEditor(point(station),null,station.stop_name));
-    map.on('contextmenu',e=>{
-        if(!replaying && !e.propagatedFrom)openEditor(e.latlng);
-    });
+    map.on('savePlace',e=>openEditor(e.latlng));
     window.addEventListener('focus',load);
     load();
 }

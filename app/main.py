@@ -336,7 +336,15 @@ def replay_day(
         )
     if day > datetime.now(TZ).date():
         return {"routes": [], "rows": []}
-    frame = feeds.history.get(day.strftime("%Y%m%d"))
+    try:
+        frame = feeds.history.get(day.strftime("%Y%m%d"))
+    except Exception as exc:
+        raise HTTPException(
+            503,
+            "Kunde inte läsa arkivet för detta trafikdygn."
+            if ui == "sv"
+            else "Could not read the archive for this service date.",
+        ) from exc
     return dict(
         replay(frame, view, line, mode, trip, int(time.time())),
         updated=feeds.history.last_write,

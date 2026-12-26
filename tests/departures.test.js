@@ -18,6 +18,12 @@ function page(t,lang,handle,configure=()=>{},extra='',url='https://example.test/
         const data=await handle(url.pathname,options.body?JSON.parse(options.body):null,url.searchParams);
         return {ok:true,json:async()=>data};
     };
+    // jsdom has no popovers.
+    Object.assign(w.document.getElementById('stopMenu'),{
+        matches:()=>false,
+        showPopover(){this.dataset.open='';},
+        hidePopover(){delete this.dataset.open;}
+    });
     configure(w);
     w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;\n'+extra);
     return {w,$:id=>w.document.getElementById(id)};
@@ -933,6 +939,31 @@ test('Escape clears a pending typed query without restoring a late answer',async
     assert.equal($('message').textContent,'');
     assert.equal($('query').value,'');
     assert.ok($('clearQuery').hidden);
+});
+
+test('right-clicking a stop on the map offers its delay history, elsewhere a favorite place',async t=>{
+    const {w,$}=page(t,'sv',url=>url==='/api/boarding-stops'?[['Odenplan',59.3429,18.0491]]:[]);
+    await settle();
+    const history=[],places=[];
+    w.mapForTest.on('stopHistory',e=>history.push(e.station));
+    w.mapForTest.on('savePlace',e=>places.push(e.latlng));
+    const press=async(lat,lon)=>{
+        const originalEvent=new w.MouseEvent('contextmenu',{cancelable:true});
+        w.mapForTest.fire('contextmenu',{latlng:w.L.latLng(lat,lon),originalEvent});
+        await settle();
+    };
+    await press(59.34291,18.0491);
+    assert.ok('open' in $('stopMenu').dataset);
+    assert.equal($('menuStation').textContent,'Odenplan');
+    $('delayHistory').click();
+    assert.ok(!('open' in $('stopMenu').dataset));
+    assert.equal(history.length,1);
+    assert.equal(history[0].stop_name,'Odenplan');
+    assert.equal(history[0].lat,59.3429);
+    assert.equal(places.length,0);
+    await press(59.33,18.0);
+    assert.ok(!('open' in $('stopMenu').dataset));
+    assert.equal(places.length,1);
 });
 
 test('clicking or right-clicking near a stop selects it as From',async t=>{
