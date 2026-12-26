@@ -140,7 +140,54 @@ function node(tag,text,cls) {
 function expand(open){
     $('panel').classList.toggle('collapsed',!open);
     $('toggle').setAttribute('aria-expanded',String(open));
+    if(!open)resetPanel();
 }
+// The grip on top of the panel: drag it up for more departures, double-click for the usual size.
+const panelMin=120,panelStep=40;
+function panelCeiling(){
+    return (document.querySelector('header')?.getBoundingClientRect().bottom||0)+8;
+}
+function sizePanel(top){
+    const panel=$('panel'),box=panel.getBoundingClientRect();
+    const parent=(panel.offsetParent||document.body).getBoundingClientRect();
+    top=Math.max(panelCeiling(),Math.min(top,box.bottom-panelMin));
+    Object.assign(panel.style,{boxSizing:'border-box',top:`${top-parent.top}px`,bottom:'auto',height:`${box.bottom-top}px`,maxHeight:`${box.bottom-top}px`});
+}
+function resetPanel(){
+    for(const key of ['boxSizing','top','bottom','height','maxHeight'])$('panel').style[key]='';
+}
+$('grip').addEventListener('pointerdown',down=>{
+    if(down.button)return;
+    down.preventDefault();
+    if($('panel').classList.contains('collapsed'))expand(true);
+    const grip=$('grip'),offset=down.clientY-$('panel').getBoundingClientRect().top;
+    const move=e=>sizePanel(e.clientY-offset);
+    const end=()=>{
+        for(const [type,fn] of [['pointermove',move],['pointerup',end],['pointercancel',end]])grip.removeEventListener(type,fn);
+        if(boardingStops.size)fitStops();
+    };
+    grip.setPointerCapture?.(down.pointerId);
+    grip.addEventListener('pointermove',move);
+    grip.addEventListener('pointerup',end);
+    grip.addEventListener('pointercancel',end);
+});
+$('grip').addEventListener('keydown',e=>{
+    const step={ArrowUp:-panelStep,ArrowDown:panelStep}[e.key];
+    if(!step)return;
+    e.preventDefault();
+    if($('panel').classList.contains('collapsed'))expand(true);
+    sizePanel($('panel').getBoundingClientRect().top+step);
+});
+$('grip').addEventListener('dblclick',resetPanel);
+window.addEventListener('resize',()=>{
+    if($('panel').style.height)sizePanel($('panel').getBoundingClientRect().top);
+});
+// Live and replay lay the panel out differently: each starts at its usual size.
+let panelReplay=document.body.classList.contains('replaying');
+new MutationObserver(()=>{
+    const now=document.body.classList.contains('replaying');
+    if(now!==panelReplay){panelReplay=now;resetPanel();}
+}).observe(document.body,{attributeFilter:['class']});
 function revealOrigin(){
     if(!$('toggle').offsetWidth || $('panel').classList.contains('collapsed'))return;
     const panel=$('panel').getBoundingClientRect();

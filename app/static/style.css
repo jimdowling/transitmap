@@ -475,3 +475,11 @@ body:not(.replaying) #panel{width:min(285px,calc(100vw - 40px));max-height:calc(
  #departures>#results{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
  #departures>#results:not(:empty){min-height:68px}
 }
+/* Grip on top of the panel: drag it up for more departures. */
+#grip{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:18px;min-height:0;margin:-10px 0 2px;padding:0;border-radius:8px;cursor:ns-resize;touch-action:none}
+#grip:before{content:"";width:38px;height:4px;border-radius:2px;background:#c3cecb}
+#grip:hover{background:none}
+#grip:hover:before,#grip:focus-visible:before{background:#008060}
+@media(max-width:960px),(max-height:520px),(hover:none) and (pointer:coarse){
+ #grip{height:20px;margin:0}
+}
