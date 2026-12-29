@@ -295,7 +295,7 @@ nav i{width:9px;height:9px;border-radius:50%}
 #trendPages button{padding:5px;color:#006956}
 .trend,.trend-detail{display:grid;gap:8px;font-variant-numeric:tabular-nums}
 .trend{--height:clamp(100px,17dvh,180px);grid-template-columns:auto minmax(0,1fr);overflow:hidden;font-size:11px;color:#496363}
-.trend-scale{height:var(--height);margin-top:22px;text-align:right}
+.trend-scale{display:flex;flex-direction:column;justify-content:flex-end;height:var(--height);margin-top:22px;text-align:right}
 .trend-scale span{display:block;position:relative;height:0;line-height:0;white-space:nowrap}
 .trend-scale span:after{content:"";position:absolute;left:calc(100% + 8px);top:0;width:410px;border-top:1px dashed #dfe7e5}
 .trend-scale span:first-child:after{border-top:1px solid #92aba7}
