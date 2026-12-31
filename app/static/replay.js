@@ -135,7 +135,7 @@ function setupReplay(){
         for(const site of sites){
             if(!bounds.contains(point(site)))continue;
             const marker=L.marker(point(site),{
-                icon:L.divIcon({className:'live-stop',iconSize:[18,18]}),
+                icon:L.divIcon({className:'live-stop',iconSize:[30,30]}),
                 title:site.stop_name,zIndexOffset:-1500
             }).addTo(liveStops);
             const el=marker.getElement();
@@ -452,9 +452,15 @@ function setupReplay(){
         return L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,top]})
             .setLatLng(point(r)).setContent(typeof label==='string'?node('div',label,'replay-tip'):label).openOn(map);
     }
+    // All stops at once would hide the map when it is zoomed out.
+    const dotScale=compact=>compact?(map.getZoom()<13?0.325:0.65):1;
+    map.on('zoomend',()=>layer.eachLayer(l=>{
+        if(l.options.compact)l.setRadius(l.options.full*dotScale(true));
+    }));
     function dot(r,seconds,action,compact=false){
+        const full=seconds==null?8:12;
         return L.circleMarker(point(r),{
-            renderer,radius:(seconds==null?4:6)*(compact?0.65:1),color:'#fff',weight:compact?0.6:1,
+            renderer,full,compact,radius:full*dotScale(compact),color:'#fff',weight:compact?0.6:1,
             fillColor:delayColor(seconds),fillOpacity:0.94,bubblingMouseEvents:false
         }).bindTooltip(node('span',r.stop_name+' · '+delayText(seconds))).on('click',action).addTo(layer);
     }

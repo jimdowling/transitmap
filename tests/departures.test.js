@@ -12,7 +12,7 @@ function page(t,lang,handle,configure=()=>{},extra='',url='https://example.test/
     const w=dom.window;
     t.after(()=>w.close());
     w.eval(read('vendor/leaflet.js'));
-    w.L.maplibreGL=()=>({addTo(){}});
+    w.L.maplibreGL=()=>({addTo(){return {getMaplibreMap:()=>w.glForTest};}});
     w.fetch=async(url,options)=>{
         if(url.pathname==='/api/imagery')return {ok:true,json:async()=>({detail:true})};
         const data=await handle(url.pathname,options.body?JSON.parse(options.body):null,url.searchParams);
@@ -25,7 +25,7 @@ function page(t,lang,handle,configure=()=>{},extra='',url='https://example.test/
         hidePopover(){delete this.dataset.open;}
     });
     configure(w);
-    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;window.stopActionsForTest=stopActions;\n'+extra);
+    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;window.stopActionsForTest=stopActions;window.stationAtForTest=stationAt;\n'+extra);
     return {w,$:id=>w.document.getElementById(id)};
 }
 
@@ -1087,4 +1087,21 @@ test('a long press on a stop opens its delays at once, a drag does not',async t=
     send('pointerup');
     assert.equal(opened.length,2);
     assert.equal(opened[0],'Odenplan');
+});
+
+test('a press on a stop name finds that stop, a press on a dot finds the dot',async t=>{
+    const {w}=page(t,'sv',()=>[['Frejgatan',59.3440,18.0491],['Odenplan',59.3429,18.0491]]);
+    await settle();
+    w.mapForTest.fire('contextmenu',{latlng:w.L.latLng(59.3429,18.0491),originalEvent:new w.MouseEvent('contextmenu')});
+    await settle();
+    let labels=[];
+    w.glForTest={getLayer:()=>true,project:()=>({x:0,y:0}),queryRenderedFeatures:()=>labels};
+    const label=name=>({geometry:{type:'Point',coordinates:[18.0491,59.3435]},properties:{name}});
+    const at=(lat,lon)=>w.stationAtForTest(w.L.latLng(lat,lon))?.name;
+    assert.equal(at(59.3440,18.0560),undefined);
+    labels=[label('Frejgatan')];
+    assert.equal(at(59.3440,18.0560),'Frejgatan');
+    assert.equal(at(59.3429,18.0491),'Odenplan');
+    labels=[{geometry:{type:'Point',coordinates:[18.2,59.5]},properties:{name:'Frejgatan'}}];
+    assert.equal(at(59.3440,18.0560),undefined);
 });

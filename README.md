@@ -37,7 +37,7 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 
 Select **Historik** in the header. The date is the Stockholm service day. Trips after midnight can belong to the previous day.
 
-On the live map, zoom in until the stop dots appear. Right-click a stop, boarding pin or departure result, then release and choose **Historiska förseningar**. On a touchscreen, press and hold it: the delays open at once. The station summary opens with the median and maximum delays across all lines over the last 24 hours. Click outside the menu or press Escape to dismiss it.
+On the live map, zoom in until the stop dots appear. Right-click a stop, boarding pin or departure result, then release and choose **Historiska förseningar**. On a touchscreen, press and hold it, or its name on the map: the delays open at once. The station summary opens with the median and maximum delays across all lines over the last 24 hours. Click outside the menu or press Escape to dismiss it.
 
 - **Enskild tur** lists journeys by route and scheduled departure. The fraction shows how many stops have reported times. Press **Spela** to play at 60× speed, drag the time slider or tap a stop. The marker interpolates straight lines between stops using reported times where available and scheduled times for gaps. The list shows both times and labels missing reports.
 - **Hållplatser · 24 h** starts with **Alla linjer**. Choose a line to narrow the results. **Medianförsening** and **Maxförsening** select the value used for the map and ranking. Search for a station or tap a marker to see both measures. Blue means early, green means under a minute late, orange means one to under five minutes late, red means at least five minutes late and gray means no reports.

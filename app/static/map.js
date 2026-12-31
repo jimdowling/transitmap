@@ -49,7 +49,7 @@ function paintVehicle(el,{mode,line}){
 const initialZoom=window.innerWidth<680?14:15;
 const map = L.map('map',{zoomControl:false,tapHold:false}).setView([59.3429,18.0491],initialZoom);
 L.control.zoom({position:'bottomright',zoomInTitle:t('Zooma in','Zoom in'),zoomOutTitle:t('Zooma ut','Zoom out')}).addTo(map);
-L.maplibreGL({
+const baseMap=L.maplibreGL({
     style:'https://tiles.openfreemap.org/styles/liberty',
     attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap · Trafiklab / SL'
 }).addTo(map);
@@ -679,14 +679,37 @@ async function loadBoardingPoints(){
         boardingPoints=Array.isArray(points)?points:[];
     }catch{ /* Without the stop list, a click is a plain place. */ }
 }
-function stationAt(latlng,reach=window.matchMedia?.('(pointer:coarse)')?.matches?30:22){
+// The base map writes a stop's name beside its own symbol, often away from our dot.
+function namedStation(latlng){
+    const gl=baseMap?.getMaplibreMap?.();
+    if($('switchMap').getAttribute('aria-pressed')==='true' || !gl?.getLayer?.('poi_transit'))return null;
+    const {x,y}=gl.project([latlng.lng,latlng.lat]);
+    const labels=gl.queryRenderedFeatures([[x-6,y-6],[x+6,y+6]],{layers:['poi_transit']});
+    let best=null,distance=400;
+    for(const {geometry,properties} of labels){
+        if(geometry.type!=='Point')continue;
+        const spot=L.latLng(geometry.coordinates[1],geometry.coordinates[0]);
+        const names=[properties.name,properties['name:latin'],properties.name_en].filter(Boolean).map(n=>n.toLowerCase());
+        for(const [name,lat,lon] of boardingPoints||[]){
+            const point=L.latLng(lat,lon);
+            // Another name counts only next to the symbol, and after any stop of that name.
+            const same=names.includes(name.toLowerCase());
+            const d=spot.distanceTo(point)+(same?0:300);
+            if(d<distance){best={name,point};distance=d;}
+        }
+    }
+    return best;
+}
+function stationAt(latlng){
+    const touch=window.matchMedia?.('(pointer:coarse)')?.matches;
     const click=map.latLngToContainerPoint(latlng);
-    let best=null,distance=reach;
+    let best=null,distance=touch?30:22;
     for(const [name,lat,lon] of boardingPoints||[]){
         const d=click.distanceTo(map.latLngToContainerPoint([lat,lon]));
         if(d<distance){best={name,point:L.latLng(lat,lon)};distance=d;}
     }
-    return best;
+    // On a dot, the dot. Otherwise the name under the finger, then the closest dot.
+    return best && distance<=12?best:namedStation(latlng) || best;
 }
 function pickStation(latlng){
     const station=stationAt(latlng);
