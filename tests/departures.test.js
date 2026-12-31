@@ -983,3 +983,72 @@ test('clicking or right-clicking near a stop selects it as From',async t=>{
     await settle();
     assert.equal($('fromStation').value,'');
 });
+
+test('in Historik a tap on a stop opens its delays, and the next tap moves on',async t=>{
+    const line={mode:'bus',line:'4',reported:2,scheduled:3,median:60,maximum:120,delay_counts:[0,0,2,0,0,0]};
+    const train={mode:'train',line:'43',reported:0,scheduled:5,median:null,maximum:null,delay_counts:[0,0,0,0,0,0]};
+    const stops=[
+        {...line,stop_name:'Odenplan',lat:59.3429,lon:18.0491,lines:[line]},
+        {...train,stop_name:'Älvsjö',lat:59.2785,lon:18.0108,lines:[train]}
+    ].map(({mode,line,...stop})=>stop);
+    const {w,$}=page(t,'sv',(url,body,params)=>{
+        if(url==='/api/boarding-stops')return stops.map(s=>[s.stop_name,s.lat,s.lon]);
+        if(params.get('view')==='station_routes')return {routes:[line,train]};
+        if(params.get('view')==='stations'){
+            const name=params.get('stop_name');
+            return {rows:name?stops.filter(s=>s.stop_name===name):stops.map(({lines,...s})=>s)};
+        }
+        return {rows:[],routes:[]};
+    },w=>{
+        w.cancelAnimationFrame=()=>{};
+        w.L.canvas=()=>({});
+        w.L.circleMarker=()=>({bindTooltip(){return this},on(){return this},addTo(){}});
+    },read('replay.js'));
+    const tap=async stop=>{
+        w.mapForTest.fire('click',{latlng:w.L.latLng(stop.lat,stop.lon)});
+        for(let i=0;i<4;i++)await settle();
+    };
+    const card=()=>[...w.document.querySelectorAll('.station-summary')].at(-1);
+    $('history').click();
+    $('byTotals').click();
+    await settle();
+    w.mapForTest.setView([59.3429,18.0491],11,{animate:false});
+    await tap(stops[0]);
+    assert.equal($('byTotals').getAttribute('aria-pressed'),'true');
+    w.mapForTest.setView([59.3429,18.0491],16,{animate:false});
+    await tap(stops[0]);
+    assert.equal($('byStop').getAttribute('aria-pressed'),'true');
+    assert.equal(card().querySelector('strong').textContent,'Odenplan');
+    assert.ok(!card().querySelector('.no-reports'));
+    await tap(stops[1]);
+    assert.equal(card().querySelector('strong').textContent,'Älvsjö');
+    assert.equal($('filterStops').value,'Älvsjö');
+    assert.match(card().querySelector('.no-reports').textContent,/pendeltåg/);
+});
+
+test('a long press on the map acts once as a right-click, a drag does not',async t=>{
+    const {w}=page(t,'sv',()=>[]);
+    await settle();
+    const el=w.mapForTest.getContainer();
+    let presses=0,clicks=0;
+    w.mapForTest.on('contextmenu',()=>presses++);
+    el.addEventListener('click',()=>clicks++);
+    const send=(type,x=50)=>el.dispatchEvent(Object.assign(
+        new w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:50}),{pointerType:'touch',isPrimary:true}
+    ));
+    const held=()=>new Promise(resolve=>setTimeout(resolve,650));
+    send('pointerdown');
+    await held();
+    send('contextmenu');
+    send('pointerup');
+    send('click');
+    assert.deepEqual([presses,clicks],[1,0]);
+    send('pointerdown');
+    send('pointermove',90);
+    await held();
+    send('pointerup');
+    send('pointerdown');
+    send('pointerup');
+    send('click');
+    assert.deepEqual([presses,clicks],[1,1]);
+});

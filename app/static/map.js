@@ -47,7 +47,7 @@ function paintVehicle(el,{mode,line}){
     if(mode==='bus')el.style.color='#252000';
 }
 const initialZoom=window.innerWidth<680?14:15;
-const map = L.map('map',{zoomControl:false}).setView([59.3429,18.0491],initialZoom);
+const map = L.map('map',{zoomControl:false,tapHold:false}).setView([59.3429,18.0491],initialZoom);
 L.control.zoom({position:'bottomright',zoomInTitle:t('Zooma in','Zoom in'),zoomOutTitle:t('Zooma ut','Zoom out')}).addTo(map);
 L.maplibreGL({
     style:'https://tiles.openfreemap.org/styles/liberty',
@@ -642,9 +642,16 @@ function locationAt(point,label,gps=false,station='') {
 }
 // Base-map station symbols are not Leaflet markers: snap a click to the nearest SL stop.
 let boardingPoints=null;
-function stationAt(latlng){
+async function loadBoardingPoints(){
+    if(boardingPoints)return;
+    try{
+        const points=await boardingLocations();
+        boardingPoints=Array.isArray(points)?points:[];
+    }catch{ /* Without the stop list, a click is a plain place. */ }
+}
+function stationAt(latlng,reach=22){
     const click=map.latLngToContainerPoint(latlng);
-    let best=null,distance=22;
+    let best=null,distance=reach;
     for(const [name,lat,lon] of boardingPoints||[]){
         const d=click.distanceTo(map.latLngToContainerPoint([lat,lon]));
         if(d<distance){best={name,point:L.latLng(lat,lon)};distance=d;}
@@ -672,17 +679,29 @@ function pickAt(latlng){
         if(origin===point && !replaying)pickStation(latlng);
     }).catch(()=>{});
 }
-map.on('click',e=>pickAt(e.latlng));
+// In Historik, a tap or right-click on a stop asks for its delays.
+async function pickHistory(latlng,direct=false){
+    const action=pending;
+    await loadBoardingPoints();
+    if(!replaying || pending!==action)return;
+    const touch=window.matchMedia?.('(pointer:coarse)')?.matches;
+    const station=stationAt(latlng,touch?30:22);
+    if(!station)return;
+    const {lat,lng}=station.point;
+    map.fire('historyStop',{station:{stop_name:station.name,lat,lon:lng},direct});
+}
+map.on('click',e=>{
+    if(replaying)pickHistory(e.latlng);
+    else pickAt(e.latlng);
+});
 map.on('contextmenu',async e=>{
     e.originalEvent?.preventDefault();
-    if(replaying)return;
-    if(!boardingPoints){
-        try{
-            const points=await boardingLocations();
-            boardingPoints=Array.isArray(points)?points:[];
-        }catch{ /* Without the stop list, the click is a plain place. */ }
-        if(replaying)return;
+    if(replaying){
+        pickHistory(e.latlng,true);
+        return;
     }
+    await loadBoardingPoints();
+    if(replaying)return;
     // Before pickAt, which can move and zoom the map.
     const station=stationAt(e.latlng);
     pickAt(e.latlng);
@@ -694,6 +713,39 @@ map.on('contextmenu',async e=>{
     const {lat,lng}=station.point;
     stationMenu({stop_name:station.name,lat,lon:lng},e.originalEvent?.clientX||0,e.originalEvent?.clientY||0);
 });
+// Not every phone browser turns a long press into a contextmenu event.
+{
+    const el=map.getContainer();
+    let timer,start=null,held=false;
+    const cancel=()=>{clearTimeout(timer);start=null;};
+    el.addEventListener('pointerdown',e=>{
+        cancel();
+        held=false;
+        if(e.pointerType!=='touch' || !e.isPrimary)return;
+        if(e.target.closest('.leaflet-marker-icon,.leaflet-popup,.leaflet-control'))return;
+        start=e;
+        timer=setTimeout(()=>{
+            held=true;
+            map.fire('contextmenu',{latlng:map.mouseEventToLatLng(e),originalEvent:e});
+        },550);
+    });
+    el.addEventListener('pointermove',e=>{
+        if(start && Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)>10)cancel();
+    });
+    el.addEventListener('pointerup',cancel);
+    el.addEventListener('pointercancel',cancel);
+    function swallow(e){
+        if(!held)return false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return true;
+    }
+    el.addEventListener('contextmenu',e=>{
+        // The browser's own long press came first, or repeats ours.
+        if(!swallow(e) && start){cancel();held=true;}
+    },true);
+    el.addEventListener('click',swallow,true);
+}
 async function locate(automatic){
     const action=pending;
     const start=origin;

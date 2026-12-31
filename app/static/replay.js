@@ -112,7 +112,7 @@ function setupReplay(){
     const point=r=>[r.lat,r.lon];
     const stamp=seconds=>new Date(seconds*1000).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm'});
     const at=seconds=>clock(seconds)+(new Date(seconds*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})>day.value?' +1':'');
-    let summary=false,totals=false,token=0,allRoutes=[],stations=[],animation,liveView,selected,targetStop;
+    let summary=false,totals=false,token=0,allRoutes=[],stations=[],animation,liveView,selected,targetStop,tripStops=[];
     const liveStops=L.layerGroup().addTo(map);
     let sites=[],siteDay,loadingSites=false;
     async function drawSites(){
@@ -159,6 +159,7 @@ function setupReplay(){
         list.scrollTop=0;
         selected=null;
         stations=[];
+        tripStops=[];
         $('filterStops').oninput=null;
         $('totalMetric').onchange=null;
         $('totalPeriod').onchange=$('olderTotals').onclick=$('newerTotals').onclick=null;
@@ -215,6 +216,26 @@ function setupReplay(){
     }
     $('history').onclick=$('live').onclick=()=>toggle();
     map.on('stopHistory',e=>toggle(e.station));
+    function openStation(station){
+        if(summary && stations.length && (!route.value || matchingStation(stations,station))){
+            targetStop=station;
+            $('filterStops').value=station.stop_name;
+            showStations(false);
+            return;
+        }
+        fold(false);
+        switchView('stops',station);
+    }
+    map.on('historyStop',({station,direct})=>{
+        if(!replaying)return;
+        if(!summary && !direct){
+            const stop=tripStops.find(s=>s.name===station.stop_name);
+            if(stop){stop.go();return;}
+            // Zoomed out, a tap is always near some stop.
+            if(map.getZoom()<13)return;
+        }
+        openStation(station);
+    });
     function fit(rows){
         if(!rows.length)return;
         const panel=$('panel').getBoundingClientRect();
@@ -425,7 +446,10 @@ function setupReplay(){
         if($('toggle').offsetWidth || innerWidth<=960 || innerHeight<=520)fold(true);
         map.setView(point(r),Math.max(14,map.getZoom()),{animate:false});
         const width=Math.min(340,innerWidth-72);
-        return L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,16]})
+        // Beside the panel, or below the map switch, which would cover the close button.
+        const top=innerWidth<=960 && innerHeight>=640?
+            $('switchMap').getBoundingClientRect().bottom-map.getContainer().getBoundingClientRect().top+8:16;
+        return L.popup({minWidth:width,maxWidth:width,autoPanPaddingTopLeft:[innerWidth>960?450:12,top]})
             .setLatLng(point(r)).setContent(typeof label==='string'?node('div',label,'replay-tip'):label).openOn(map);
     }
     function dot(r,seconds,action,compact=false){
@@ -451,8 +475,13 @@ function setupReplay(){
             const go=()=>{
                 stop();
                 move(times[i],i);
-                focus(r,r.stop_name+'\n'+planned+'\n'+actual);
+                const card=node('div','','trip-stop');
+                const history=node('button',t('Historiska förseningar','Historical delays'));
+                history.onclick=()=>openStation(r);
+                card.append(node('div',r.stop_name+'\n'+planned+'\n'+actual,'replay-tip'),history);
+                focus(r,card);
             };
+            tripStops.push({name:r.stop_name,go});
             dot(r,r.delay_seconds,go);
             return item(r.stop_name,planned,r.actual==null?'–':stamp(r.actual),
                 r.actual==null?t('Ej rapporterad','Unreported'):delayText(r.delay_seconds),go);
@@ -514,6 +543,9 @@ function setupReplay(){
             if(r.reported && r.delay_counts){
                 body.append(delayChart(r.delay_counts),node('small',t('Tidiga avgångar räknas som i tid.','Early departures count as on time.')));
             }
+            if(!r.reported && (r.lines||[r]).every(v=>v.mode==='train')){
+                body.append(node('div',t('Trafikdatan innehåller inga faktiska avgångstider för pendeltåg.','The traffic data has no actual departure times for commuter trains.'),'no-reports'));
+            }
             return body;
         }
         async function stationInfo(r){
@@ -560,6 +592,10 @@ function setupReplay(){
             const count=hits.reduce((n,r)=>n+r.reported,0);
             const total=hits.reduce((n,r)=>n+r.scheduled,0);
             coverage.textContent=hits.length?count+' / '+total+t(' avgångar rapporterade · Minus betyder tidig avgång.',' departures reported · Negative means early.'):'';
+            // Keep the other stops on the map, so that the next one is a tap away.
+            if(targetStop)for(const r of [...sorted].reverse()){
+                if(r!==exact)dot(r,r[key],()=>openStation(r),true);
+            }
             for(const r of [...hits].reverse())dot(r,r[key],()=>stationInfo(r),hits.length>250);
             let offset=0;
             function more(){
@@ -585,6 +621,7 @@ function setupReplay(){
                 return;
             }
             if(targetStop){
+                fold(false);
                 list.textContent=t('Inga avgångar i historiken för ','No departures recorded for ')+targetStop.stop_name+'.';
                 return;
             }
