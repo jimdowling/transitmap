@@ -25,7 +25,7 @@ function page(t,lang,handle,configure=()=>{},extra='',url='https://example.test/
         hidePopover(){delete this.dataset.open;}
     });
     configure(w);
-    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;\n'+extra);
+    w.eval(read('delays.js')+'\n'+read('map.js')+'\nwindow.mapForTest=map;window.stopActionsForTest=stopActions;\n'+extra);
     return {w,$:id=>w.document.getElementById(id)};
 }
 
@@ -1051,4 +1051,40 @@ test('a long press on the map acts once as a right-click, a drag does not',async
     send('pointerup');
     send('click');
     assert.deepEqual([presses,clicks],[1,1]);
+});
+
+test('a long press on a stop opens its delays at once, a drag does not',async t=>{
+    const {w}=page(t,'sv',()=>[]);
+    await settle();
+    const el=w.document.createElement('div');
+    w.document.body.append(el);
+    const station={stop_name:'Odenplan',lat:59.34291,lon:18.0491};
+    w.stopActionsForTest(el,station);
+    const opened=[];
+    let clicks=0;
+    w.mapForTest.off('stopHistory').on('stopHistory',e=>opened.push(e.station.stop_name));
+    el.addEventListener('click',()=>clicks++);
+    const send=(type,x=50)=>el.dispatchEvent(Object.assign(
+        new w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:50}),{pointerType:'touch',isPrimary:true}
+    ));
+    const held=()=>new Promise(resolve=>setTimeout(resolve,550));
+    // An iPhone: no contextmenu event.
+    send('pointerdown');
+    await held();
+    send('pointerup');
+    send('click');
+    assert.deepEqual([opened.length,clicks],[1,0]);
+    // Android: its contextmenu can come before our timer.
+    send('pointerdown');
+    send('contextmenu');
+    await held();
+    send('pointerup');
+    send('click');
+    assert.deepEqual([opened.length,clicks],[2,0]);
+    send('pointerdown');
+    send('pointermove',90);
+    await held();
+    send('pointerup');
+    assert.equal(opened.length,2);
+    assert.equal(opened[0],'Odenplan');
 });

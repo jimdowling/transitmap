@@ -343,7 +343,7 @@ nav i{width:9px;height:9px;border-radius:50%}
 .live-stop{display:grid;place-items:center}
 .live-stop::before{content:"";width:7px;height:7px;border-radius:50%;background:white;border:2px solid #416965;box-shadow:0 0 0 1px white}
 .live-stop:hover::before,.live-stop:focus-visible::before{background:var(--mint);border-color:var(--ink)}
-#map,.live-stop,.boarding,.result{-webkit-touch-callout:none;user-select:none}
+#map,.live-stop,.boarding,.result{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #stopMenu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #dfe7e5;border-radius:14px;box-shadow:var(--shadow);color:var(--ink);max-width:calc(100vw - 16px)}
 #menuStation{display:block;padding:6px 10px 9px;font-size:14px}
 #delayHistory,.trip-stop button{width:100%;min-height:42px;background:var(--ink);color:white}

@@ -340,11 +340,52 @@ function stationMenu(station,x,y){
     stopMenu.style.top=Math.max(8,Math.min(y,innerHeight-stopMenu.offsetHeight-8))+'px';
     action.focus({preventScroll:true});
 }
+// The finger is still down when a long press acts: its release must not click what is there now.
+function ignoreRelease(){
+    const swallow=e=>{e.preventDefault();e.stopImmediatePropagation();};
+    const later=()=>setTimeout(done,400);
+    function done(){
+        window.removeEventListener('click',swallow,true);
+        window.removeEventListener('pointerdown',done,true);
+        for(const type of ['pointerup','pointercancel'])window.removeEventListener(type,later,true);
+    }
+    window.addEventListener('click',swallow,true);
+    window.addEventListener('pointerdown',done,true);
+    for(const type of ['pointerup','pointercancel'])window.addEventListener(type,later,true);
+}
+// iPhones send no contextmenu event for a long press, Android does: act once for either.
+function onLongPress(el,act,except=''){
+    let timer,start=null,held=false;
+    const cancel=()=>{clearTimeout(timer);start=null;};
+    function fire(e){
+        cancel();
+        held=true;
+        ignoreRelease();
+        act(e);
+    }
+    el.addEventListener('pointerdown',e=>{
+        cancel();
+        held=false;
+        if(e.pointerType!=='touch' || e.isPrimary===false)return;
+        if(except && e.target.closest(except))return;
+        start=e;
+        timer=setTimeout(()=>fire(e),450);
+    });
+    el.addEventListener('pointermove',e=>{
+        if(start && Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)>10)cancel();
+    });
+    el.addEventListener('pointerup',cancel);
+    el.addEventListener('pointercancel',cancel);
+    el.addEventListener('contextmenu',e=>{
+        if(!start && !held)return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if(start)fire(start);
+    },true);
+}
 function stopActions(el,station){
     el.setAttribute('aria-haspopup','dialog');
-    let timer,start,held=false;
     function open(event){
-        clearTimeout(timer);
         if(replaying)return;
         const rect=el.getBoundingClientRect();
         stationMenu(station,event.clientX || rect.left+rect.width/2,event.clientY || rect.bottom);
@@ -352,22 +393,11 @@ function stopActions(el,station){
     el.oncontextmenu=e=>{
         e.preventDefault();
         e.stopPropagation();
-        held=e.pointerType==='touch';
         open(e);
     };
-    el.onpointerdown=e=>{
-        held=false;
-        if(e.pointerType!=='touch')return;
-        start=e;
-        timer=setTimeout(()=>{held=true;open(e);},550);
-    };
-    el.onpointermove=e=>{
-        if(start && Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)>10)clearTimeout(timer);
-    };
-    el.onpointerup=el.onpointercancel=()=>{clearTimeout(timer);start=null;};
-    el.addEventListener('click',e=>{
-        if(held){e.stopPropagation();e.preventDefault();held=false;}
-    },true);
+    onLongPress(el,()=>{
+        if(!replaying)map.fire('stopHistory',{station});
+    });
     return open;
 }
 function boardingStop(r,heading){
@@ -649,7 +679,7 @@ async function loadBoardingPoints(){
         boardingPoints=Array.isArray(points)?points:[];
     }catch{ /* Without the stop list, a click is a plain place. */ }
 }
-function stationAt(latlng,reach=22){
+function stationAt(latlng,reach=window.matchMedia?.('(pointer:coarse)')?.matches?30:22){
     const click=map.latLngToContainerPoint(latlng);
     let best=null,distance=reach;
     for(const [name,lat,lon] of boardingPoints||[]){
@@ -684,8 +714,7 @@ async function pickHistory(latlng,direct=false){
     const action=pending;
     await loadBoardingPoints();
     if(!replaying || pending!==action)return;
-    const touch=window.matchMedia?.('(pointer:coarse)')?.matches;
-    const station=stationAt(latlng,touch?30:22);
+    const station=stationAt(latlng);
     if(!station)return;
     const {lat,lng}=station.point;
     map.fire('historyStop',{station:{stop_name:station.name,lat,lon:lng},direct});
@@ -704,6 +733,13 @@ map.on('contextmenu',async e=>{
     if(replaying)return;
     // Before pickAt, which can move and zoom the map.
     const station=stationAt(e.latlng);
+    if(e.held && station){
+        const {lat,lng}=station.point;
+        map.fire('stopHistory',{station:{stop_name:station.name,lat,lon:lng}});
+        return;
+    }
+    // A long press on a vehicle away from any stop.
+    if(e.held && e.originalEvent.target.closest('.leaflet-marker-icon'))return;
     pickAt(e.latlng);
     if(e.propagatedFrom)return;
     if(!station){
@@ -713,39 +749,9 @@ map.on('contextmenu',async e=>{
     const {lat,lng}=station.point;
     stationMenu({stop_name:station.name,lat,lon:lng},e.originalEvent?.clientX||0,e.originalEvent?.clientY||0);
 });
-// Not every phone browser turns a long press into a contextmenu event.
-{
-    const el=map.getContainer();
-    let timer,start=null,held=false;
-    const cancel=()=>{clearTimeout(timer);start=null;};
-    el.addEventListener('pointerdown',e=>{
-        cancel();
-        held=false;
-        if(e.pointerType!=='touch' || !e.isPrimary)return;
-        if(e.target.closest('.leaflet-marker-icon,.leaflet-popup,.leaflet-control'))return;
-        start=e;
-        timer=setTimeout(()=>{
-            held=true;
-            map.fire('contextmenu',{latlng:map.mouseEventToLatLng(e),originalEvent:e});
-        },550);
-    });
-    el.addEventListener('pointermove',e=>{
-        if(start && Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)>10)cancel();
-    });
-    el.addEventListener('pointerup',cancel);
-    el.addEventListener('pointercancel',cancel);
-    function swallow(e){
-        if(!held)return false;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        return true;
-    }
-    el.addEventListener('contextmenu',e=>{
-        // The browser's own long press came first, or repeats ours.
-        if(!swallow(e) && start){cancel();held=true;}
-    },true);
-    el.addEventListener('click',swallow,true);
-}
+onLongPress(map.getContainer(),e=>map.fire('contextmenu',{
+    latlng:map.mouseEventToLatLng(e),originalEvent:e,held:true
+}),'.live-stop,.boarding,.leaflet-popup,.leaflet-control');
 async function locate(automatic){
     const action=pending;
     const start=origin;
