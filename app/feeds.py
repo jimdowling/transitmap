@@ -12,6 +12,8 @@ import requests
 from event_engine import Engine
 from history import History
 from timetable import TZ, Timetable, feature_group, parse
+from trains import SECRET as TRAINS_SECRET
+from trains import TrainReports
 
 LOG = logging.getLogger("uvicorn.error")
 BASE = "https://opendata.samtrafiken.se/"
@@ -145,6 +147,8 @@ class Feeds:
         regional = ("TRAFIKLAB_REGIONAL_STATIC_KEY", "TRAFIKLAB_REGIONAL_RT_KEY")
         if all(secrets.get_secret(name) for name in regional):
             self.history.regional = tuple(secrets.get(name) for name in regional)
+        if secrets.get_secret(TRAINS_SECRET):
+            self.history.trains = TrainReports(secrets.get(TRAINS_SECRET))
         fs = self.project.get_feature_store()
         group = fs.get_feature_group("sl_timetable", version=1)
         if group is not None:

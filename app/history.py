@@ -28,6 +28,8 @@ COLUMNS = [
     "dep",
     "pickup",
 ]
+# One departure of a commuter train, whatever its trip id.
+TRAIN_CALL = ["stop_id", "line", "destination", "dep"]
 REPORT = {
     "service_date": pl.String,
     "trip_id": pl.String,
@@ -75,6 +77,11 @@ def merge_day(store, day, rows):
         saved = store.online_day(day)
         if saved.height:
             missing = schedule.join(saved, on=PRIMARY, how="anti")
+            # Commuter trains get new trip ids in each daily timetable.
+            renamed = missing.filter(pl.col("mode") == "train").join(
+                saved.filter(pl.col("mode") == "train"), on=TRAIN_CALL, how="semi"
+            )
+            missing = missing.join(renamed, on=PRIMARY, how="anti")
             if missing.height:
                 write_departures(store.group, missing)
                 return pl.concat([saved, missing.select(saved.columns)])
@@ -94,6 +101,7 @@ class History:
         self.timetable_version = None
         self.last_write = 0
         self.regional = None
+        self.trains = None
         self.trips = {}
         self.recent_delays = {}
         self.engine = Engine()
@@ -104,6 +112,14 @@ class History:
         with self.lock:
             for day, trip, seq, actual in engine.reported_departures():
                 self.pending[day, trip, seq] = actual
+
+    def capture_trains(self):
+        self.trains.update(datetime.now(TZ))
+        # Unchanged times are left out when the reports are applied.
+        for frame in list(self.days.values()):
+            rows = self.trains.match(frame)
+            with self.lock:
+                self.pending.update({row[:3]: row[3] for row in rows})
 
     def refresh_delays(self, now):
         # A restarted app can reopen RonDB before the next permitted trip update.
@@ -204,6 +220,11 @@ class History:
                     self.capture(engine)
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("No regional trip reports (%s)", type(exc).__name__)
+            if self.trains and self.days:
+                try:
+                    self.capture_trains()
+                except Exception as exc:  # noqa: BLE001
+                    LOG.warning("No commuter train reports (%s)", type(exc).__name__)
             try:
                 self.flush(feeds.project, feeds.table, feeds.budget)
             except Exception as exc:  # noqa: BLE001
@@ -228,6 +249,21 @@ class History:
             if self.previous is None or self.previous[0] != day:
                 self.previous = (day, read_day(self.store.group, day))
             return self.previous[1]
+
+
+def trains_once(frame):
+    """Leave out the second copy of a train that was saved under two trip ids."""
+    if not {"mode", *TRAIN_CALL} <= set(frame.columns):
+        return frame
+    train = pl.col("mode") == "train"
+    order = [pl.col("delay_seconds").is_null()]
+    if "trip_id" in frame.columns:
+        order.append(pl.col("trip_id"))
+    trains = frame.filter(train)
+    if trains.is_empty():
+        return frame
+    trains = trains.sort(order).unique(TRAIN_CALL, keep="first", maintain_order=True)
+    return pl.concat([frame.filter(~train), trains])
 
 
 def routes(frame):
@@ -314,6 +350,7 @@ def replay(frame, view, line, mode, trip, now, stop_name=""):
         return {"routes": [], "rows": []}
     if view == "routes":
         return {"routes": routes(frame), "rows": []}
+    frame = trains_once(frame)
     if line:
         frame = frame.filter(pl.col("line") == line)
     if mode:

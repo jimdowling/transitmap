@@ -544,7 +544,7 @@ function setupReplay(){
                 body.append(delayChart(r.delay_counts),node('small',t('Tidiga avgångar räknas som i tid.','Early departures count as on time.')));
             }
             if(!r.reported && (r.lines||[r]).every(v=>v.mode==='train')){
-                body.append(node('div',t('Trafikdatan innehåller inga faktiska avgångstider för pendeltåg.','The traffic data has no actual departure times for commuter trains.'),'no-reports'));
+                body.append(node('div',t('Inga faktiska avgångstider har rapporterats för pendeltåg här.','No actual departure times have been reported for commuter trains here.'),'no-reports'));
             }
             return body;
         }

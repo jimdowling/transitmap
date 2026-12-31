@@ -111,6 +111,7 @@ class DepartureStore:
                 "lon",
                 "mode",
                 "line",
+                "destination",
                 "dep",
                 "delay_seconds",
             ],
