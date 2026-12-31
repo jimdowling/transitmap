@@ -277,7 +277,7 @@ nav i{width:9px;height:9px;border-radius:50%}
 .observed{outline:4px solid #00a36d;box-shadow:0 0 0 7px #ffffffbb}
 
 #history{border:1px solid #ffffff50;border-radius:20px;padding:7px 15px}
-#history:hover,#history[aria-pressed=true]{color:var(--ink);background:var(--mint)}
+#history:hover,.replaying #history{color:var(--ink);background:var(--mint)}
 #archive,.replaying :is(.cap,#departures,#modes,#mapTools,#source,#mapState){display:none}
 .replaying #clock{margin-left:auto}
 .replaying #archive,#historyBody{display:flex;flex-direction:column;min-height:0}

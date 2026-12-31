@@ -182,7 +182,7 @@ function setupReplay(){
         ++token;
         ++pending;
         reset();
-        $('history').setAttribute('aria-pressed',String(replaying));
+        $('history').textContent=replaying?'Live':t('Historik','Replay');
         document.body.classList.toggle('replaying',replaying);
         fold(false);
         if(replaying){

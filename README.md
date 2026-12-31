@@ -35,7 +35,7 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 
 ## Historik
 
-Select **Historik** in the header. The date is the Stockholm service day. Trips after midnight can belong to the previous day.
+Select **Historik** in the header; the button then says **Live** and leads back to the live map. The date is the Stockholm service day. Trips after midnight can belong to the previous day.
 
 On the live map, zoom in until the stop dots appear. Right-click a stop, boarding pin or departure result, then release and choose **Historiska förseningar**. On a touchscreen, press and hold it, or its name on the map: the delays open at once. The station summary opens with the median and maximum delays across all lines over the last 24 hours. Click outside the menu or press Escape to dismiss it.
 

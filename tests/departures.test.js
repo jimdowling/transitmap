@@ -1105,3 +1105,21 @@ test('a press on a stop name finds that stop, a press on a dot finds the dot',as
     labels=[{geometry:{type:'Point',coordinates:[18.2,59.5]},properties:{name:'Frejgatan'}}];
     assert.equal(at(59.3440,18.0560),undefined);
 });
+
+test('the header button names the view it leads to',async t=>{
+    for(const [lang,replay] of [['sv','Historik'],['en','Replay']]){
+        const {w,$}=page(t,lang,()=>({rows:[],routes:[]}),w=>{
+            w.cancelAnimationFrame=()=>{};
+            w.L.canvas=()=>({});
+        },read('replay.js'));
+        await settle();
+        const button=$('history');
+        assert.equal(button.textContent,replay);
+        button.click();
+        assert.equal(button.textContent,'Live');
+        assert.ok(w.document.body.classList.contains('replaying'));
+        $('live').click();
+        assert.equal(button.textContent,replay);
+        assert.ok(!w.document.body.classList.contains('replaying'));
+    }
+});
