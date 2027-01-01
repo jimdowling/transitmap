@@ -115,11 +115,15 @@ The 3D map reads its tiles from one archive, `city3d/stockholm.zip` (about 80 MB
 bash city3d/bake.sh <GTFS Sweden 3 static zip>
 ```
 
-The script needs `uv`, `curl`, 4 GB of memory and 3 GB of disk. It keeps its downloads and results in `city3d/.work`, so a rerun continues from there.
+Set `PHOTOS` to the folder of the [aerial photos](landmateriet/README.md) to give the roofs their real colours: `PHOTOS=landmateriet bash city3d/bake.sh <GTFS zip>`. Roofs outside the photos, and all roofs without them, get a likely colour.
+
+Roof shapes, towers and colours come from OpenStreetMap's building parts and tags. Other buildings get a likely roof, and a wall colour from the mixes in [`bake.json`](city3d/cities/stockholm/bake.json). Where the map gives no height, a building takes that of its neighbours of a like size. In the city centre this is typically 3 m off.
+
+The script needs `uv`, `curl`, 4 GB of memory and 3 GB of disk. On a computer that is short of memory, set `BAKE_JOBS=2`. It keeps its downloads and results in `city3d/.work`, so a rerun continues from there.
 
 `deploy.py` uploads the archive to `Resources/transitmap/city3d/stockholm.zip`, where the app reads it. Set `CITY3D_FILE` to read another file. A new archive replaces the old one without a restart. Without an archive the rest of the app works and the 3D map reports that it could not be loaded.
 
-Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/), both under ODbL. Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS. Line shapes: Trafiklab and Samtrafiken. Keep these credits on the 3D map.
+Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/), both under ODbL. Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS. Roof colours: processed from Ortofoto © Lantmäteriet. Line shapes: Trafiklab and Samtrafiken. Keep these credits on the 3D map.
 
 ## Storage and request budget
 

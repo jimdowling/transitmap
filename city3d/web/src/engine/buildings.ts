@@ -7,9 +7,16 @@ attribute vec4 pos4; attribute vec4 attr; attribute vec4 yr4; uniform float uYea
 void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.9375; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); gl_Position=projectionMatrix*viewMatrix*w;
   if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }`;
 
+// A tint of 16 or more names a wall and a roof of these palettes, 16 + wall * 15 + roof: the same lists as in
+// tools/bake/roofs.py. Above its H, which is then its eave, such a building is roof wherever it is not upright.
+const linear = (hex: string) => 'vec3(' + [0, 2, 4].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).toFixed(4); }).join(',') + ')';
+const WALLS = ['b07a66', '8a4a3a', 'c9a56f', 'ddb56b', 'ebd9a6', 'efe6d2', 'f2f0ea', 'cfccc5', 'a5a29c', 'e2b8a0', 'c98262', '8b3a2b', 'a9b3a0', 'c9b899', '55504c', 'd4a63a'].map(linear).join(',');
+const ROOFS = ['7fa894', '5f7f72', '3a3a3c', '5a5a5c', '858583', 'b4b2ae', 'b5573a', '8a4433', '6a4a3c', 'e4e3df', 'd9a52e', '6f7f4a', '6f8090', 'c96f48', 'b8a68c'].map(linear).join(',');
+
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
 const FRAG = COMMON_FRAG + /* glsl */ `
 varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; uniform float uMode,uMaskLo,uKeepN; uniform vec4 uKeep[8];
+const vec3 PW[16]=vec3[16](${WALLS}); const vec3 PR[15]=vec3[15](${ROOFS});
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
@@ -31,12 +38,16 @@ void main(){
   else { wall=pick(vec3(.56,.55,.53),vec3(.64,.60,.55),vec3(.40,.38,.37),vec3(.58,.40,.31),r); roof=vec3(.52,.51,.49); fh=3.4; ww=2.1; wf=.6; wfh=.62; glass=.35; }
   if(tint==2){ wall=vec3(.13,.21,.30); fh=3.8; ww=1.5; wf=.97; wfh=.9; glass=1.; }
   if(tint==9){ wall=vec3(.84,.84,.82); roof=vec3(.80,.80,.78); }
+  bool painted=tint>=16;
+  if(painted){ int pn=tint-16; if(st!=5) wall=PW[pn/15]; roof=PR[pn-(pn/15)*15]; if(st==2){ fh=5.5; ww=4.2; wf=.24; wfh=.5; } }
+  ${'' /* the scene's light is strong: a palette colour is dulled a little, so that it ends near its own hex on the screen */}
+  if(painted){ wall=mix(vec3(dot(wall,vec3(.333))),wall,.78)*.82; roof=mix(vec3(dot(roof,vec3(.333))),roof,.72)*.8+.018; }
   wall=mix(vec3(dot(wall,vec3(.333))),wall,.92); wall*=.92+.18*r3;
   ${'' /* injected landmarks: plain masonry, no window grid. tint 4 is warm stone, tint 7 is the White House */}
   if(tint==4){ wall=vec3(.78,.71,.60); roof=vec3(.66,.58,.48); wf=0.; glass=0.; }
   if(tint==7){ wall=vec3(.93,.92,.89); roof=vec3(.86,.85,.82); wf=0.; glass=0.; }
   float up=N.y, spec=0.; vec3 alb; vec3 emit=vec3(0.); float ao=1.;
-  if(up>.32){ alb=roof*(.9+.2*r3); float pitched=1.-smoothstep(.93,.985,up); alb*=.94+.1*noise(vP.xz*.07+r);
+  if(up>.32||(painted&&vH>H+.6&&abs(up)>.03)){ alb=roof*(.9+.2*r3); float pitched=1.-smoothstep(.93,.985,up); alb*=.94+.1*noise(vP.xz*.07+r);
     if(pitched>.5&&px<.5) alb*=.93+.09*step(.5,fract(vP.y*3.2));
     if(pitched<.5&&st!=0&&st!=8){ float g=h21(floor(vP.xz/5.)+r*91.); alb=mix(alb,alb*.72,step(.94,g)*smoothstep(3.,.8,px)); } ao=1.;
   } else {
@@ -64,14 +75,14 @@ void main(){
       spec=win*(.35+glass*.5);
     }
     if(st==0&&px<.25) alb*=.95+.07*step(.5,fract(v*4.));
-    if(st==2&&v<1.4) alb*=.85; if(v>H-.7&&st!=0&&st!=8&&H>6.) alb*=1.1;
+    if(st==2&&!painted&&v<1.4) alb*=.85; if(v>H-.7&&st!=0&&st!=8&&H>6.) alb*=1.1;
     ao=mix(.52,1.,smoothstep(-1.,9.,v)); if(glass>.5) ao=mix(ao,1.,.3);
   }
   if(tint==1&&H>40.&&up>.12&&up<.93&&vH>H*.72){ alb=vec3(.93,.66,.17); spec=.6; emit+=vec3(1.,.72,.28)*uLamps*.3; } ${'' /* only the curved dome is gilded */}
   if(tint==3&&vH>H*.6){ alb=vec3(.88,.87,.83); emit*=0.; spec=0.; }
   if(tint==5&&up<=.32) alb=mix(alb,vec3(.09,.23,.16),.85);
   if(tint==6){ alb=vec3(.92,.92,.94); emit=mix(vec3(1.,.96,.92),vec3(1.,.12,.08),smoothstep(.22,.3,abs(vH/max(H,1.)-.55)))*uLamps*1.4; }
-  if(st==8){ ao=.95; if(up>.93){ alb=mix(alb,vec3(.235,.235,.24),.72); emit+=vec3(1.,.72,.42)*uLamps*.12*(.6+.8*noise(vP.xz*.02)); } else emit+=vec3(1.,.8,.55)*uLamps*(tint==9?.09:.03); }
+  if(st==8&&!painted){ ao=.95; if(up>.93){ alb=mix(alb,vec3(.235,.235,.24),.72); emit+=vec3(1.,.72,.42)*uLamps*.12*(.6+.8*noise(vP.xz*.02)); } else emit+=vec3(1.,.8,.55)*uLamps*(tint==9?.09:.03); }
   if(uPlain>0.){ vec3 pc=up>.32?vec3(.80,.78,.73):vec3(.72,.70,.65); alb=mix(alb,pc,uPlain); spec*=1.-uPlain; }
   float sn=uSnow*smoothstep(.45,.8,up)*(st==8?.3:.94); alb=mix(alb,vec3(.88,.90,.94),sn); alb*=1.-.2*uWet*(1.-sn);
   vec3 c=lit(alb,N,vW,ao);

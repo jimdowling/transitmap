@@ -21,6 +21,7 @@ from rasterio.transform import Affine
 from multiprocessing import Pool
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import *
+import roofs
 from blend import make_style, clear_of, seat, hag_window, canopy_peaks, without_near, roof_height
 
 GEO, OUT = sys.argv[1], sys.argv[2]
@@ -401,17 +402,18 @@ def parse_num(s):
 
 # OSM buildings lookup for heights, levels, names, and building type
 OB = []
-for g, btype, nm, ht, lv, rs in L.get('osm_building', []):
+for g, btype, nm, ht, lv, rs, *more in L.get('osm_building', []):
     h = parse_num(ht)
     fl = parse_num(lv)
     if h is None and fl: h = fl * 3.2 + 1.2
-    OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or ''))
+    OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or '', g.area, more[0] if more else {}))
 OTREE = STRtree([x[1] for x in OB]) if OB else None
 
 rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
 bg = shapely.from_wkb([bytes(r[8]) for r in rows]) if rows else np.array([], dtype=object)
 if len(bg):
     bg = shapely.transform(bg, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
+rows = [(*r[:8], None) for r in rows]  # the outlines are in bg now
 cent = shapely.get_coordinates(shapely.centroid(bg)) if len(bg) else np.zeros((0, 2))
 bt = np.floor(cent / TILE).astype(int) if len(bg) else np.zeros((0, 2), int)
 BYT = collections.defaultdict(list)
@@ -562,7 +564,7 @@ def osm_facts(g):
     osm_h, osm_fl, osm_nm, osm_ty = None, None, '', ''
     if OTREE is not None:
         for j in OTREE.query(g, predicate='intersects'):
-            _, _, bt_, nm_, h_, fl_, _ = OB[j]
+            _, _, bt_, nm_, h_, fl_, *_ = OB[j]
             if nm_ and not osm_nm: osm_nm = nm_
             if bt_ and bt_ != 'yes' and not osm_ty: osm_ty = bt_
             if h_ and (osm_h is None or h_ > osm_h): osm_h = h_
@@ -583,6 +585,76 @@ def survey_style(hull, x, n, h, r):
     lm = landmark(nm)
     if lm: return lm[0]
     return style(hood_at(x, n), h, area, cls, sub, r)
+
+# ------------------------------------------------------------------ colours, roofs and parts (bake.json "walls")
+# With "walls" in bake.json every building is painted from the palette in roofs.py and gets the roof its map tags, its
+# shape or its aerial photo point to. Without it, a city bakes as it did before.
+PAINT = {s: [(roofs.WALL[c], w / sum(x for _, x in m)) for c, w in m] for s, m in (BAKE.get('walls') or {}).items()}
+ROOF_MIX = {s: [(roofs.ROOF[c], w / sum(x for _, x in m)) for c, w in m] for s, m in (BAKE.get('roofs') or {}).items()}
+def drawn(mix, r):
+    for c, w in mix:
+        r -= w
+        if r < 0: return c
+    return mix[-1][0]
+_rp = GEO + '/ras/roofs.npy'
+ROOF_RGB = np.load(_rp) if PAINT and os.path.exists(_rp) else None
+if ROOF_RGB is not None and len(ROOF_RGB) != len(rows): raise SystemExit('roofs.npy does not belong to building.parquet: run roof_photos.py again')
+PART_OF = collections.defaultdict(list); LOOSE = collections.defaultdict(list); GUESS = np.full(len(rows), np.nan); NTREE = None
+
+def rule_height(k, nm, bcls, hood):
+    """A height from use and size alone, where nothing better is known."""
+    x, n = cent[k]
+    if re.search(r'windmill|lighthouse', nm, re.I): return 21.0
+    if re.search(r'cathedral|church|abbey', nm + ' ' + bcls, re.I): return 19.0
+    if re.search(r'castle', nm + ' ' + bcls, re.I): return 16.0
+    if bcls in ('hospital', 'university', 'college', 'hotel'): return 14.0
+    if bcls in ('industrial', 'warehouse', 'retail', 'supermarket', 'commercial'): return 7.5 if BAREA[k] < 1200 else 9.5
+    if hood in TOWNS and BAREA[k] > 260: return 9.8
+    if BAREA[k] < 45: return 3.4
+    return 6.8 + rnd01(x, n) * 2.2 if BAREA[k] < 240 else 8.0
+
+if PAINT:
+    NTREE = STRtree(bg); pg, pt = [], []
+    for g, tags in L.get('part', []):
+        if not str(tags.get('layer', '')).startswith('-') and g.area > .5: pg.append(g); pt.append(tags)
+    a, b = NTREE.query(shapely.point_on_surface(pg), predicate='within'); home = {}
+    for i, k in zip(a, b):
+        if BAREA[k] >= 12 and (i not in home or BAREA[k] > BAREA[home[i]]): home[i] = k
+    for i, g in enumerate(pg):
+        if i in home: PART_OF[int(home[i])].append((g, pt[i]))
+        else: c_ = g.centroid; LOOSE[(int(c_.x // TILE), int(c_.y // TILE))].append((g, pt[i]))
+    # a height the map does not give is that of the nearest buildings of a like size that have one
+    KH = np.array([r[0] if r[0] and r[0] > 2 else (r[1] * 3.2 + 1.2 if r[1] else np.nan) for r in rows], float)
+    a, b = OTREE.query(bg, predicate='intersects'); oh = np.array([x[4] if x[4] else np.nan for x in OB], float); o2 = np.full(len(rows), np.nan); np.fmax.at(o2, a, oh[b])
+    KH = np.where(np.isfinite(KH), KH, o2); known = np.flatnonzero(np.isfinite(KH) & (KH < 60) & (BAREA >= 12))
+    from scipy.spatial import cKDTree
+    D, J = cKDTree(cent[known]).query(cent, k=40, distance_upper_bound=450)
+    ok = np.isfinite(D); J = np.where(ok, known[np.minimum(J, len(known) - 1)], 0); ok &= J != np.arange(len(rows))[:, None]
+    ok &= np.abs(np.log(np.maximum(BAREA[J], 1) / np.maximum(BAREA, 1)[:, None])) < .8; ok &= np.cumsum(ok, 1) <= 7
+    near = np.where(ok, KH[J], np.nan); enough = ok.sum(1) >= 3
+    with np.errstate(all='ignore'): GUESS[enough] = np.nanmedian(near[enough], 1)
+    S_ = np.random.default_rng(1).permutation(known[np.isfinite(GUESS[known]) & (BAREA[known] > 100)])[:6000]
+    old = np.array([rule_height(k, '', rows[k][5] or '', hood_at(*cent[k])) for k in S_])
+    log('heights known', len(known), 'from neighbours', int((enough & ~np.isfinite(KH)).sum()), 'median error on known ones: neighbours %.1f m, rule %.1f m' % (np.median(abs(GUESS[S_] - KH[S_])), np.median(abs(old - KH[S_]))))
+    del D, J, ok, near, a, b, oh, o2, KH, known, enough, S_, old
+    log('parts in a building', sum(map(len, PART_OF.values())), 'on their own', sum(map(len, LOOSE.values())), 'roof colours', 0 if ROOF_RGB is None else int((ROOF_RGB[:, 3] > 0).sum()))
+
+def osm_look(g, area):
+    """The tags of the OSM building that is this footprint: the one under it nearest in size."""
+    hit = OTREE.query(g, predicate='intersects') if OTREE is not None else []
+    return OB[min(hit, key=lambda j: abs(OB[j][7] - area))][8] if len(hit) else {}
+
+def facades(k, p):
+    """The outline of a building that is no wall shared with the next one. None when all of it is free."""
+    hit = [j for j in NTREE.query(p.buffer(.5), predicate='intersects') if j != k and BAREA[j] >= 25]
+    if not hit: return None
+    f = p.boundary.difference(shapely.union_all(bg[hit]).buffer(.6))
+    if f.geom_type == 'MultiLineString': f = shapely.line_merge(f)
+    if f.geom_type not in ('LineString', 'MultiLineString'): return shapely.LineString()
+    return shapely.multilinestrings([q for q in shapely.get_parts(f) if q.length > 1.5]) if f.length > 1.5 else shapely.LineString()
+
+GRAND = re.compile(r'townhall|church|cathedral|chapel|castle|palace|museum|monastery|opera', re.I)
+TILED = {roofs.ROOF[c] for c in ('copper', 'darkcopper', 'black', 'darkgrey', 'tile', 'darktile', 'orangetile', 'brown')}
 
 def building_tile(tx, ty):
     x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; bx = box(x0, n0, x0 + TILE, n0 + TILE)
@@ -645,7 +717,96 @@ def building_tile(tx, ty):
         inner = g.buffer(-1.0)
         m = rasterize([(inner if not inner.is_empty else g, 1)], out_shape=Hw.shape, transform=T2w, dtype='u1').astype(bool)
         return roof_height(Hw[m], g.area) if m.any() else None
+    def paint(k):
+        """One building with its own colours, roof and parts."""
+        hgt, fl, minh, rs, sub, cls, _parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]; area = BAREA[k]; r = rnd01(x, n); r2 = rnd01(n, x + 7)
+        osm_nm, osm_ty, osm_h, osm_fl = osm_facts(g); tags = osm_look(g, area); nm = name or osm_nm or ''; bcls = cls or osm_ty or ''; floors = fl or osm_fl; how = 'height'
+        h = float(hgt) if hgt and hgt > 2 else osm_h
+        if h and not (hgt and hgt > 2) and not tags.get('height'): how = 'floors'
+        if h is None and LIDAR_HEIGHTS and Hw is not None: h = lidar_height(g)
+        if h is None and floors: h = float(floors) * 3.2 + 1.2; how = 'floors'
+        if h is None: h = landmark_height(nm)
+        hood = hood_at(x, n); church = bool(re.search(r'church|cathedral|chapel', bcls, re.I)); own = PART_OF.get(k, [])
+        if h is None: how = 'guess'; h = float(GUESS[k]) if np.isfinite(GUESS[k]) and not church else rule_height(k, nm, bcls, hood)
+        spire = None
+        if h > 25 and church and not own: spire = min(h, 120.0); h = float(np.clip(h * .25, 11, 20))
+        elif floors and h > float(floors) * 5 + 14: h = max(float(floors) * 4 + 2, min(h * .3, 20.0))
+        h = float(np.clip(h, 2.6, 160)); lm = landmark(nm); grand = bool(GRAND.search(bcls + ' ' + (sub or '')) or GRAND.search(nm) and area > 400)
+        sty_name = lm[0] if lm else style(hood, h, area, bcls, sub or '', r)
+        wall = roofs.wall_of(tags); roof = roofs.roof_of(tags); mapped = roof is not None
+        if wall is None: wall = drawn(PAINT['church'] if church and 'church' in PAINT else PAINT[sty_name], r2)
+        if roof is None and ROOF_RGB is not None and ROOF_RGB[k, 3] >= 6:
+            roof = roofs.photo_roof(ROOF_RGB[k, :3]); mapped = True
+            if roof == roofs.ROOF['green'] and area < 600: roof = None; mapped = False  # a tree over the house
+        if roof is None: roof = drawn(ROOF_MIX.get(sty_name) or ROOF_MIX['other'], rnd01(x + 3, n))
+        sty = 2 if grand else STY[sty_name]; tint = roofs.tint_of(wall, roof)
+        c = shapely.get_coordinates(g); z0 = float(height(c[:, 0], c[:, 1]).min())
+        def put(p, bottom, top, sh, t, s, rise=None, **kw):
+            try: v, i, eave = roofs.shell(p, bottom, top, sh, rise, ground=z0, **kw)
+            except Exception: v, i, eave = roofs.shell(p, bottom, top)
+            B.add(v, z0, s, r, i, eave, ox, on, t)
+            if sh in ('pyramidal', 'spire', 'dome', 'onion', 'cone') and top - z0 > 14: M.add(v, z0, s, r, i, eave, ox, on, t); tall.append((v, z0, s, r, i, eave, p.area, t))
+            elif p.area > 40 or top - z0 > 20: emit_mid(p, z0, eave + (top - eave) * .5, s, r, t)
+            return top
+        def body(p, h):
+            a = p.area; sh = (tags.get('roof:shape') or rs or '').split(';')[0]; rise = parse_num(tags.get('roof:height')); half = roofs.half_width(p); o = roofs.box_of(p)
+            if rise is None and tags.get('roof:levels'): rise = (parse_num(tags['roof:levels']) or 0) * 2.8 or None
+            lift = {'height': 0, 'floors': 1, 'guess': .5}[how]
+            if church and not sh: sh = 'gabled'
+            if sh and sh != 'flat' and o:
+                rs_ = rise if rise is not None else roofs.default_rise(roofs.ALIAS.get(sh, sh), o[3], h)
+                return put(p, z0 - 4, z0 + h + rs_ * lift, sh, tint, sty, rs_, direction=tags.get('roof:direction'), across=tags.get('roof:orientation') == 'across')
+            if not sh and o and sty_name in ('wood', 'brick', 'stone', 'civic'):
+                free = facades(k, p) if a > 45 else None
+                if free is None and a < 700 and o[4] > .7 and 3.0 < h < 16 and o[3] > 3.2:
+                    rs_ = min(o[3] * (.24 + .14 * r2), h * .42, 4.2)
+                    return put(p, z0 - 4, z0 + h + rs_ * lift, 'gabled' if r < .72 or o[2] < o[3] * 1.15 else 'hipped', tint, sty, rs_)
+                if 2.2 < half < 9.5 and 4.5 < h < 34 and (roof in TILED or not mapped) and (free is None or not free.is_empty):
+                    d = min(half * .9, 6.0) if free is None else min(6.0, p.area / max(free.length, 1) * .92, half * 1.7); rs_ = min(d * .62, 4.2)
+                    tiers = [(1.3, 2.3), (d, max(rs_, 3.2))] if r < .3 and h > 12 and d > 3 else [(d, rs_)]
+                    eave = z0 + h - tiers[-1][1] * (1 - lift) if h > 9 else z0 + h - rs_ * .4
+                    try:
+                        v, i = roofs.ring(p, z0 - 4, eave, tiers, free).done(); B.add(v, z0, sty, r, i, eave, ox, on, tint); emit_mid(p, z0, eave + rs_ * .6, sty, r, tint)
+                        return eave + tiers[-1][1]
+                    except Exception: pass
+            return put(p, z0 - 4, z0 + h, 'flat', tint, sty)
+        tops = []; solid = []
+        for pg_, t in own:
+            ph = parse_num(t.get('height')); lv = parse_num(t.get('building:levels')); mh = parse_num(t.get('min_height')); rh = parse_num(t.get('roof:height'))
+            if mh is None: mh = (parse_num(t.get('building:min_level')) or 0) * 3.2
+            if rh is None and t.get('roof:levels'): rh = (parse_num(t['roof:levels']) or 0) * 2.8 or None
+            if ph is None: ph = lv * 3.2 + 1.2 + (rh or 0) if lv else h
+            ph = min(ph, 220.0)
+            if ph <= mh + .2: continue
+            w_, r_ = roofs.wall_of(t), roofs.roof_of(t); sh = (t.get('roof:shape') or 'flat').split(';')[0]; tt = roofs.tint_of(wall if w_ is None else w_, roof if r_ is None else r_)
+            slim = pg_.area < 140 and (ph > 24 or mh > 6 or sh in ('pyramidal', 'spire', 'dome', 'onion')); s = 8 if slim else sty
+            for p in polys(pg_): tops.append(put(p, z0 + mh if mh > 0 else z0 - 4, z0 + ph, sh, tt, s, rh, direction=t.get('roof:direction'), across=t.get('roof:orientation') == 'across', underside=mh > 1))
+            if mh < 2: solid.append(pg_)
+        U = shapely.union_all(solid) if solid else None; rest = list(polys(g))
+        if U is not None:
+            covered = shapely.intersection(U, g).area / max(area, 1); rest = [] if covered > .7 else [q for p in rest for q in roofs.pieces(p.difference(U.buffer(.05)).buffer(-.4).buffer(.4, join_style='mitre'), 12)]
+            if rest and how == 'height' and max(tops) - z0 > h - 3: h = min(h, max(6.0, float(np.median(np.array(tops) - z0))))
+        for p in rest:
+            t_ = body(p, h); tops.append(t_)
+            if spire and p.area > area * .5:
+                o = obb(p)
+                if o is None: continue
+                sq = Polygon(west_tower(p, o[0], o[2])); put(sq, z0 - 4, z0 + spire, 'spire' if r < .5 else 'pyramidal', roofs.tint_of(wall, roofs.ROOF['copper' if r2 < .5 else 'black']), 8, spire * (.5 if r < .5 else .22)); spire = None
+        if tops: rec(*g.bounds, z0, max(tops), nm)
+    def paint_loose(g, t):
+        """A mapped part under no footprint: a bridge between houses, a roof on posts."""
+        ph = parse_num(t.get('height')) or (parse_num(t.get('building:levels')) or 0) * 3.2; mh = parse_num(t.get('min_height')) or 0
+        if ph <= mh + .5: return
+        w_, r_ = roofs.wall_of(t), roofs.roof_of(t); c = shapely.get_coordinates(g); z0 = float(height(c[:, 0], c[:, 1]).min()); tt = roofs.tint_of(7 if w_ is None else w_, 4 if r_ is None else r_)
+        for p in polys(g):
+            v, i, eave = roofs.shell(p, z0 + mh if mh else z0 - 4, z0 + ph, (t.get('roof:shape') or 'flat'), parse_num(t.get('roof:height')), t.get('roof:direction'), underside=mh > 1, ground=z0)
+            B.add(v, z0, 8, .5, i, eave, ox, on, tt)
+    if PAINT:
+        for g, t in LOOSE.get((tx, ty), []): paint_loose(g, t)
     for k in ks:
+        if PAINT:
+            if BAREA[k] >= 12: bld_geoms.append(bg[k]); paint(k)
+            continue
         hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]
         if BAREA[k] < 12: continue
         bld_geoms.append(g)
@@ -659,15 +820,7 @@ def building_tile(tx, ty):
         hood = hood_at(x, n)
         if h is None: h = landmark_height(nm)
         if h is None:
-            if re.search(r'windmill|lighthouse', nm, re.I): h = 21.0
-            elif re.search(r'cathedral|church|abbey', nm + ' ' + bcls, re.I): h = 19.0
-            elif re.search(r'castle', nm + ' ' + bcls, re.I): h = 16.0
-            elif bcls in ('hospital', 'university', 'college', 'hotel'): h = 14.0
-            elif bcls in ('industrial', 'warehouse', 'retail', 'supermarket', 'commercial'): h = 7.5 if BAREA[k] < 1200 else 9.5
-            elif hood in TOWNS and BAREA[k] > 260: h = 9.8
-            elif BAREA[k] < 45: h = 3.4
-            elif BAREA[k] < 240: h = 6.8 + rnd01(x, n) * 2.2
-            else: h = 8.0
+            h = rule_height(k, nm, bcls, hood)
         # The map's height is that of the highest point: a church is a nave with a spire, and a block with one tall part is not tall all over.
         spire = None
         if h > 25 and re.search(r'church|cathedral|chapel', bcls, re.I): spire = min(h, 120.0); h = float(np.clip(h * .25, 11, 20))
@@ -791,7 +944,7 @@ def building_tile(tx, ty):
 def run(job):
     k, tx, ty = job
     try: return k, {'g': ground_tile, 'f': far_tile, 'b': building_tile}[k](tx, ty)
-    except Exception: print('ERR', job, traceback.format_exc()[-900:], flush=True); return k, None
+    except Exception: print('ERR', job, traceback.format_exc()[-900:], flush=True); return k, 'ERR'
 
 if __name__ == '__main__':
     jobs = []
@@ -799,13 +952,17 @@ if __name__ == '__main__':
     if ONLY == 'core': rng = [(x, y) for x, y in rng if -14 <= x <= 14 and -12 <= y <= 12]
     jobs += [('b', *t) for t in rng] + [('g', *t) for t in rng]
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
+    if ONLY[:2] == 'b:': jobs = [('b', *map(int, t.split('_'))) for t in ONLY[2:].split(',')]  # a few tiles of buildings, to look at
     jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
     man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': []}; far = collections.defaultdict(list); tot = collections.Counter()
-    ncpu = min(16, max(4, (os.cpu_count() or 8) - 1))
+    # BAKE_JOBS: fewer workers need less memory. The frozen heap stays shared with them.
+    ncpu = int(os.environ.get('BAKE_JOBS') or min(16, max(4, (os.cpu_count() or 8) - 1)))
+    import gc; gc.collect(); gc.freeze()
     with Pool(ncpu) as p:
         for c, (k, r) in enumerate(p.imap_unordered(run, jobs, chunksize=2)):
             if c % 500 == 0: log(c, '/', len(jobs), dict(tot))
             if r is None: continue
+            if r == 'ERR': tot['errors'] += 1; continue
             if k == 'g': man['g'].append(r[:2]); tot['gbase'] += r[2]; tot['gover'] += r[3]
             elif k == 'f': man['f'].append(r[:2]); tot['fover'] += r[3]
             else:
@@ -822,6 +979,7 @@ if __name__ == '__main__':
         if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
     # A place always has buildings. Zero vertices means the Overture clip or the frame transform is
     # wrong, and an empty city ships silently otherwise.
+    if tot['errors']: raise SystemExit(f"{tot['errors']} tiles failed: see ERR above")
     if not tot['bv']:
         raise SystemExit('bake produced no building vertices: check the Overture clip against geo.py')
     HG16 = np.round(HG * Q).astype('<i2')

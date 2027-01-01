@@ -1,4 +1,33 @@
 {
   "osm": "https://download.bbbike.org/osm/bbbike/Stockholm/Stockholm.osm.pbf",
-  "gtfs": []
+  "gtfs": [],
+  "style": {
+    "tall": [["modern", 4], ["concrete", 3], ["brick", 1.5], ["glass", 1.5]],
+    "townBig": [["modern", 3], ["stone", 2], ["industrial", 1]],
+    "townMid": [["stone", 7.5], ["brick", 1.5], ["modern", 1]],
+    "townLow": [["stone", 8], ["brick", 2]],
+    "big": [["concrete", 2], ["industrial", 2], ["brick", 1]],
+    "house": [["wood", 8.5], ["brick", 1.5]],
+    "other": [["stone", 5], ["brick", 2.5], ["modern", 2.5]]
+  },
+  "walls": {
+    "wood": [["falu", 22], ["yellow", 18], ["white", 22], ["cream", 12], ["lightgrey", 8], ["greengrey", 6], ["ochre", 5], ["dark", 4]],
+    "brick": [["brick", 5], ["darkbrick", 3], ["yellowbrick", 3]],
+    "brownstone": [["brick", 1]],
+    "stone": [["cream", 20], ["yellow", 15], ["ochre", 13], ["lightgrey", 12], ["pink", 10], ["sandstone", 9], ["terracotta", 7], ["white", 7], ["brick", 7]],
+    "concrete": [["lightgrey", 4], ["grey", 2], ["white", 2], ["cream", 2], ["sandstone", 1], ["brick", 2], ["dark", 1]],
+    "glass": [["dark", 1]],
+    "industrial": [["lightgrey", 4], ["grey", 4], ["brick", 2], ["dark", 1]],
+    "civic": [["cream", 3], ["ochre", 3], ["brick", 4], ["lightgrey", 2], ["yellow", 2]],
+    "structure": [["lightgrey", 1]],
+    "modern": [["lightgrey", 4], ["grey", 2], ["white", 2], ["cream", 2], ["sandstone", 1], ["brick", 2], ["dark", 1]],
+    "church": [["cream", 3], ["white", 3], ["brick", 4], ["ochre", 2]]
+  },
+  "roofs": {
+    "wood": [["tile", 4], ["darktile", 1], ["black", 4], ["darkgrey", 2]],
+    "stone": [["black", 5], ["darkgrey", 3], ["tile", 2.5], ["copper", 0.7]],
+    "brick": [["tile", 4], ["black", 3], ["darkgrey", 2]],
+    "civic": [["tile", 3], ["black", 3], ["copper", 2]],
+    "other": [["darkgrey", 3], ["grey", 3], ["black", 3]]
+  }
 }

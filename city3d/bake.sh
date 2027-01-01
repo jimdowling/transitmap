@@ -7,6 +7,7 @@
 # downloads are half. Every step keeps its result in the work folder, so a rerun goes on.
 set -euo pipefail
 gtfs=$(realpath "${1:?Give the GTFS Sweden 3 static zip}")
+PHOTOS=${PHOTOS:+$(realpath "$PHOTOS")}
 cd "$(dirname "$0")"
 work=$(realpath -m "${2:-.work}")
 export ROOT=$PWD CITY=stockholm OVERTURE_RELEASE=${OVERTURE_RELEASE:-2026-12-16.0}
@@ -24,6 +25,8 @@ fi
 [ -s "$GEO/overture/water.parquet" ] || step fetch_overture "$GEO/overture"
 [ -s "$GEO/ras/dtm10f.npy" ] || step fill_dtm "$GEO/ras"
 [ -s "$GEO/misc/gtfs_0.zip" ] || step sl_shapes "$gtfs" "$GEO/misc/gtfs_0.zip"
+# PHOTOS=<folder of aerial GeoTIFFs> gives the roofs their real colours; without them they get a likely mix
+if [ -n "${PHOTOS:-}" ] && [ ! -s "$GEO/ras/roofs.npy" ]; then step roof_photos "$GEO" "$PHOTOS"; fi
 step bake "$GEO" "$OUT"
 step shore "$GEO" "$OUT"
 step shapes "$GEO" "$OUT"

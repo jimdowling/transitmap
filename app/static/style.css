@@ -534,6 +534,8 @@ body:not(.three) #stage{visibility:hidden;pointer-events:none}
 }
 @media(max-width:460px){
  #flat{font-size:12px;padding:7px 9px;margin-left:auto}
+ #stageSource{right:12px;white-space:normal}
+ #ride{bottom:calc(46px + env(safe-area-inset-bottom))}
 }
 @media(max-width:620px){
  /* The logo stands for the name, and the clock gives way while a line is typed. */

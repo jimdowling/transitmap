@@ -92,7 +92,7 @@ for o in fp:
             lv = t.get('building:levels', '')
             rs = t.get('roof:shape', '')
             if nm: L['named_building'].append((g, nm, b, ht, t.get('wikidata', '')))
-            L['osm_building'].append((g, b, nm, ht, lv, rs))
+            L['osm_building'].append((g, b, nm, ht, lv, rs, {x.k: x.v for x in t if x.k == 'height' or x.k.startswith(('roof:', 'building:'))}))
         if poi:
             r = g.representative_point(); L['poi'].append((r.x, r.y, poi[0], poi[1], t['name'], t.get('wikidata', ''), g.area, 'a%d' % o.id))
 print({k: len(v) for k, v in L.items()}, round(time.time() - t0), flush=True)
