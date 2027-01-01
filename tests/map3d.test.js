@@ -35,6 +35,7 @@ async function page(t,{lang='sv',vehicles=[bus],engine}={}){
             const city={follow:note('follow'),release:note('release'),overview:note('overview'),aim:note('aim'),update:note('update'),
                 centre:()=>({lat:59.3,lon:18.1}),where:()=>({lat:59.35,lon:18.06,underground:false})};
             Object.defineProperty(city,'paused',{set:v=>state.calls.push(['paused',v])});
+            Object.defineProperty(city,'light',{set:v=>state.calls.push(['light',v])});
             events.onLoad(1);
             return city;
         }};
@@ -87,6 +88,24 @@ test('following, stopping and returning to the 2D map',async t=>{
     assert.ok(!p.$('map').inert);
     assert.deepEqual(p.calls.at(-1),['paused',true]);
     assert.ok(Math.abs(p.w.mapForTest.getCenter().lat-59.3)<.001,'the 2D map opens where the 3D map was');
+});
+
+test('the 3D light follows the sun until day or night is chosen, and the choice is kept',async t=>{
+    const p=await page(t),pressed=()=>p.w.document.querySelector('#light [aria-pressed=true]').textContent;
+    const sent=()=>p.calls.filter(c=>c[0]==='light').map(c=>c[1]);
+    const open=async()=>{await p.tap(bus);p.card().querySelector('.follow').click();await settle();};
+    assert.equal(pressed(),'Nu');
+    await open();
+    assert.deepEqual(sent(),['now']);
+    p.$('light').querySelector('[data-light=night]').click();
+    assert.equal(pressed(),'Natt');
+    assert.deepEqual(sent(),['now','night']);
+    assert.equal(p.w.localStorage.getItem('light3d'),'night');
+    p.events.onLost();
+    p.$('flat').click();
+    p.$('light').querySelector('[data-light=day]').click();
+    await open();
+    assert.deepEqual(sent(),['now','night','day'],'a map that opens again gets the chosen light');
 });
 
 test('another vehicle can be picked in 3D and followed',async t=>{

@@ -1,6 +1,7 @@
 {
   "osm": "https://download.bbbike.org/osm/bbbike/Stockholm/Stockholm.osm.pbf",
   "gtfs": [],
+  "levels": {"Mälaren": 0.8},
   "style": {
     "tall": [["modern", 4], ["concrete", 3], ["brick", 1.5], ["glass", 1.5]],
     "townBig": [["modern", 3], ["stone", 2], ["industrial", 1]],

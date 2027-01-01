@@ -136,6 +136,29 @@
         city?.overview();
     };
 
+    // The light follows the real sun until the visitor picks day or night.
+    const lights=[...$('light').querySelectorAll('button')];
+    let light='now';
+    function setLight(name){
+        light=name;
+        for(const b of lights)b.setAttribute('aria-pressed',b.dataset.light===name);
+        if(city)city.light=name;
+    }
+    try{
+        const saved=localStorage.getItem('light3d');
+        if(lights.some(b=>b.dataset.light===saved))setLight(saved);
+    }catch{
+        // Without storage each visit starts with the real light.
+    }
+    for(const b of lights)b.onclick=()=>{
+        setLight(b.dataset.light);
+        try{
+            localStorage.setItem('light3d',light);
+        }catch{
+            // The choice then holds for this visit only.
+        }
+    };
+
     const events={
         software:new URLSearchParams(location.search).has('soft3d'),
         onPick(id){
@@ -167,7 +190,11 @@
         const old=$('city3d'),canvas=old.cloneNode();
         old.replaceWith(canvas);
         return opening??=import(new URL('static/vendor/city3d/transit.js',document.baseURI).href)
-            .then(engine=>engine.open(canvas,events)).then(opened=>city=opened).finally(()=>{opening=null;});
+            .then(engine=>engine.open(canvas,events)).then(opened=>{
+                city=opened;
+                city.light=light;
+                return city;
+            }).finally(()=>{opening=null;});
     }
     async function enter(v){
         active=true;

@@ -15,6 +15,8 @@ import { toLat, toLon, toX, toZ } from '../../shared/geo.ts';
 export interface Vehicle { id: string; mode: string; line: string; lat: number; lon: number; seen: number; destination: string; direction?: number | null; color: string }
 /** Why following ended: the visitor moved away, the vehicle left the feed, or it drove off the model. */
 export type Ended = 'user' | 'gone' | 'outside';
+/** The sky over the city: as it is now, or a chosen day or night. */
+export type Light = 'now' | 'day' | 'night';
 export interface Options {
   onPick(id: string | null): void;
   onEnd(why: Ended): void;
@@ -23,6 +25,8 @@ export interface Options {
   /** for checks on a machine without a graphics card */ software?: boolean;
 }
 
+/** The moments whose sky stands for day and night: a June morning with the sun at about 45 degrees, and a January evening with a full moon. */
+const SKY = { day: Date.UTC(2027, 5, 15, 8, 30), night: Date.UTC(2027, 0, 22, 20) };
 const KIND: Record<string, EntityKind> = { bus: 'bus', metro: 'subway', tram: 'lightrail', train: 'commuter', ferry: 'ferry' };
 /** cars drawn per train: a full metro train is about 140 m, and a model car is 20 m */
 const CARS: Record<string, number> = { metro: 7, tram: 2 };
@@ -35,7 +39,7 @@ export const covers = (lat: number, lon: number) => onCity(toX(lon), toZ(lat));
 
 export class City3D {
   private en: Engine; private fleet: Fleet; private missed = new Map<string, number>();
-  private followed: string | null = null; private held = 0; private skyAt = 0; private loaded = false;
+  private followed: string | null = null; private held = 0; private skyAt = 0; private loaded = false; private shown: Light = 'now';
   constructor(canvas: HTMLCanvasElement, private o: Options) {
     const en = (this.en = new Engine(canvas, o.software)); this.fleet = new Fleet(en);
     en.setQuality('auto'); U.uTrafficOn.value = 0;
@@ -71,7 +75,7 @@ export class City3D {
     if (!this.loaded) { const n = this.en.city.stats().tiles; this.loaded = this.en.city.loadedOnce; this.o.onLoad(this.loaded ? 1 : 0.5 + 0.49 * Math.min(1, n / 60)); }
   }
   private sky(now = performance.now()) {
-    this.skyAt = now; const ms = Date.now(), s = applySky(ms, { cloud: 0.3, visibilityM: 16000 }, { ...phenology(ms), snow: 0, wet: 0 }), en = this.en;
+    this.skyAt = now; const ms = this.shown === 'now' ? Date.now() : SKY[this.shown], s = applySky(ms, { cloud: 0.3, visibilityM: 16000 }, { ...phenology(Date.now()), snow: 0, wet: 0 }), en = this.en;
     en.night = s.night; en.soft = 1 - smooth(-1, 9, s.alt); U.uHour.value = hour(ms);
     en.exposure = 1.16 + 0.55 * (1 - smooth(2, 30, s.alt)) + 0.2 * smooth(0, -10, s.alt) + 0.3 * smooth(-6, 1, s.alt) * (1 - smooth(6, 18, s.alt));
   }
@@ -109,6 +113,8 @@ export class City3D {
   lookAt(lat: number, lon: number, dist = 1800) { if (covers(lat, lon)) { this.release(); this.en.rig.snap({ x: toX(lon), z: toZ(lat), dist, tilt: 38 }); } }
   centre() { const p = this.en.rig.pose; return { lat: toLat(p.z), lon: toLon(p.x), dist: p.dist }; }
   where(id: string) { const t = this.fleet.tracks.get(id); return t ? { lat: toLat(t.z), lon: toLon(t.x), heading: t.hd, onLine: !!t.path, underground: t.u === 1 } : null; }
+  /** Only the sky and the lamps change: the trees keep today's season, and the vehicles stay live. */
+  set light(v: Light) { this.shown = v; this.sky(); }
   set paused(v: boolean) { this.en.manual = v; }
   diag() { return this.en.diag(); }
 }

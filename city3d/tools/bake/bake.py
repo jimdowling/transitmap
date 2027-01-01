@@ -22,10 +22,11 @@ from multiprocessing import Pool
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import *
 import roofs
+from waters import with_missing
 from blend import make_style, clear_of, seat, hag_window, canopy_peaks, without_near, roof_height
 
 GEO, OUT = sys.argv[1], sys.argv[2]
-# what only someone local knows, all optional: {"fresh": [names of dammed or fresh water], "dense": [area names], "landmarks": [[regex, style, tint]]}
+# what only someone local knows, all optional: {"fresh": [names of dammed or fresh water], "levels": {name of a water: metres above the sea}, "dense": [area names], "landmarks": [[regex, style, tint]]}
 BAKE = json.load(open(os.path.join(CITY_DIR, 'bake.json'), encoding='utf8')) if os.path.exists(os.path.join(CITY_DIR, 'bake.json')) else {}
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ''
 Q = 16.0
@@ -46,6 +47,9 @@ ocean = [g if g.is_valid else g.buffer(0) for g in ocean]
 # the gray-tan land colour where the water should be.
 STILL_WATER = {'pond', 'lake', 'reservoir', 'reflecting_pool', 'fountain', 'moat', 'swimming_pool', 'basin'}
 inland = [(g, w, n) for g, w, n, s, td in L['water'] if g.area > 200 and w not in ('wastewater',)]
+frame = box(GX0, GN0, (TX1 + 1) * TILE, (TY1 + 1) * TILE).buffer(500)
+inland, lacked = with_missing(inland, [(to_local(shapely.from_wkb(bytes(r[4]))), r[1] or r[0], r[2] or '') for r in ov if r[0] != 'ocean' and 'wastewater' not in r[:2]], frame)
+log('water the extract lacks', len(lacked), [(n, k, round(a)) for n, k, a in lacked[:12]])
 big_ocean = shapely.union_all(ocean) if ocean else Polygon()
 shapely.prepare(big_ocean)
 piers = [g for g, k, fl in L['pier'] if fl != 'yes' and g.area > 20]
@@ -102,7 +106,7 @@ for g, w, n in inland:
         if not still and not big_ocean.is_empty and lo < 2.2 and p.area > 3000 and p.distance(big_ocean) < 15:
             tidal = p.buffer(10).intersection(big_ocean).area > 20
         lvl = None if (hi - lo > 5 and p.area > 60000) else max(0.6, lo - 0.5)
-        W_ITEMS.append((p, lvl, tidal, n))
+        W_ITEMS.append((p, BAKE.get('levels', {}).get(n, lvl), tidal, n))
 names = [w[3] for w in W_ITEMS if w[2]]; log('tidal inland polys', len(names), [x for x in names if x][:20])
 wt_geo = [w[0] for w in W_ITEMS]
 ocean_parts = [p for g in ocean for p in shapely.get_parts(g)]

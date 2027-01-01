@@ -38,6 +38,7 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 Tap a vehicle on the live map for its line, destination, delay and the age of its GPS report, then choose **Följ i 3D** to follow it through a 3D model of Stockholm.
 
 - **Sluta följa** stops following and keeps the 3D map open. Tap another vehicle to follow that one, or **Hela staden** to see the whole model. **2D-karta** in the header returns to the 2D map at the same place.
+- **Nu**, **Dag** and **Natt** set the light. Nu follows the real sun in Stockholm; the other two show the city by day or by night at any hour. The browser remembers the choice.
 - Vehicles glide between GPS reports along their line, so they run some way behind the last report. Trams report about every 40 seconds and lag the most. Boats move freely.
 - The button is disabled for vehicles outside the model. Commuter trains have no live GPS and cannot be followed.
 - The browser needs WebGL 2. The 3D code and tiles load only when the 3D map is opened.
