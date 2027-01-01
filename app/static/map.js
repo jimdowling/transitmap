@@ -854,6 +854,8 @@ function filterChanged(){
     map.fire('filter');
 }
 lineNumber.oninput=filterChanged;
+// On a phone the field is wider while it has the focus: losing it would move the button from under the finger.
+$('clearLine').onmousedown=e=>e.preventDefault();
 $('clearLine').onclick=()=>{
     lineNumber.value='';
     filterChanged();
