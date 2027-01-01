@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "id": "stockholm",
+  "name": "Stockholm",
+  "title": "Living Stockholm",
+  "region": "Stockholm",
+  "description": "A miniature Stockholm that runs on the real city's data.",
+  "tz": "Europe/Stockholm",
+  "center": {
+    "lat": 59.3293,
+    "lon": 18.0686
+  },
+  "bounds": {
+    "south": 59.1944,
+    "west": 17.8044,
+    "north": 59.4642,
+    "east": 18.3328
+  },
+  "view": {
+    "open": {
+      "x": 0,
+      "z": 600,
+      "dist": 5200,
+      "az": 20,
+      "tilt": 30
+    },
+    "openPhone": {
+      "x": 0,
+      "z": 600,
+      "dist": 6800,
+      "az": 20,
+      "tilt": 32
+    }
+  },
+  "places": [
+    [
+      "Centre",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 4500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Whole city",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 33000,
+        "az": 0,
+        "tilt": 50
+      }
+    ]
+  ],
+  "text": {
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  }
+}

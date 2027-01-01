@@ -5,6 +5,8 @@
     "maplibre-gl": "^5.24.2"
   },
   "devDependencies": {
-    "jsdom": "^27.4.0"
+    "jsdom": "^27.4.0",
+    "three": "^0.187.0",
+    "vite": "^8.4.6"
   }
 }

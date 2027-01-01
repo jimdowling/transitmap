@@ -9,6 +9,7 @@ import imagery
 import polars as pl
 import uvicorn
 import voice
+from city import router as city_router
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +26,7 @@ from timetable import TZ
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(favorites_router)
+app.include_router(city_router)
 app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=3)
 static = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")

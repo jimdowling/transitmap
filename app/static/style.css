@@ -493,3 +493,43 @@ body:not(.replaying) #panel .cap,body:not(.replaying) #panel .cap *{touch-action
  #stretch{height:16px;margin:0 0 -5px}
  .collapsed #stretch{display:none}
 }
+
+/* A tapped vehicle, and the 3D map that follows it */
+#flat{border:1px solid #ffffff50;border-radius:20px;padding:7px 15px;color:var(--ink);background:var(--mint);white-space:nowrap}
+body:not(.three) #flat,.three :is(#history,#panel,#modes,#mapTools,#source,#basemap,#stations){display:none}
+#stage{position:absolute;inset:68px 0 0;z-index:2;background:#1d3436;overflow:hidden}
+body:not(.three) #stage{visibility:hidden;pointer-events:none}
+#city3d{display:block;width:100%;height:100%;touch-action:none;outline:0}
+#stageNote{position:absolute;left:50%;top:16px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:9px 16px;border-radius:14px;background:var(--ink);color:white;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#ride{position:absolute;left:20px;bottom:36px;width:min(320px,calc(100% - 40px));padding:16px;border-radius:18px;background:white;box-shadow:var(--shadow)}
+#wholeCity{position:absolute;right:16px;bottom:36px;padding:10px 16px;border-radius:20px;background:white;box-shadow:var(--shadow)}
+#stageSource{position:absolute;right:16px;bottom:8px;padding:2px 8px;border-radius:8px;background:#ffffffd9;font-size:10px}
+#stageSource a{color:inherit}
+#stage [hidden]{display:none}
+.vehicle-facts{display:grid;gap:6px;font:15px/1.35 Inter,system-ui,sans-serif;color:var(--ink)}
+.vehicle-head{display:flex;align-items:center;gap:9px;min-width:0}
+.vehicle-head strong{overflow-wrap:anywhere;font-size:15px}
+.line-badge{flex:none;min-width:30px;padding:3px 8px;border-radius:7px;color:white;font-weight:700;text-align:center}
+.vehicle-delay{font-size:21px;font-weight:720;letter-spacing:-.3px}
+.vehicle-delay[data-kind=late]{color:#b3261e}
+.vehicle-delay[data-kind=punctual]{color:#00664d}
+.vehicle-delay[data-kind=unknown]{font-size:15px;font-weight:600;color:#58706f}
+.next-stop{font-weight:600;font-variant-numeric:tabular-nums}
+.vehicle-facts small{font-variant-numeric:tabular-nums}
+.follow{justify-content:center;width:100%;min-height:42px;margin-top:6px;border-radius:12px;background:var(--ink);color:white;font-weight:650}
+.follow:hover{background:#24504f}
+.follow.stop{background:#e6eeec;color:var(--ink)}
+.follow:disabled{background:#e6eeec;color:#58706f;cursor:default}
+.vehicle-card .leaflet-popup-content{margin:14px 16px}
+.vehicle-card .leaflet-popup-content-wrapper{border-radius:16px;box-shadow:var(--shadow)}
+@media(max-width:960px),(max-height:520px){
+ #flat{padding:7px 10px}
+ #stage{top:var(--top)}
+ #ride{left:var(--edge);bottom:calc(34px + env(safe-area-inset-bottom));width:min(320px,calc(100% - var(--edge) - 12px));padding:12px 14px}
+ #wholeCity{right:12px;top:12px;bottom:auto}
+ #stageNote{top:62px}
+ #stageSource{right:auto;left:var(--edge);bottom:calc(6px + env(safe-area-inset-bottom));white-space:nowrap}
+}
+@media(max-width:460px){
+ #flat{font-size:12px;padding:7px 9px;margin-left:auto}
+}

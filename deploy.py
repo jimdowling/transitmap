@@ -1,3 +1,4 @@
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -30,6 +31,26 @@ def upload_imagery(ds, files):
         if not complete(remote, size):
             raise IOError(f"Incomplete Hopsworks upload: {remote}")
     ds.upload(str(MANIFEST), folder, overwrite=True)
+
+
+def upload_city(ds):
+    path = ROOT / "city3d/stockholm.zip"
+    if not path.is_file():
+        print("No city3d/stockholm.zip: see Build the 3D city in README.md.")
+        return
+    folder = "Resources"
+    for part in ("transitmap", "city3d"):
+        folder = f"{folder}/{part}"
+        if not ds.exists(folder):
+            ds.mkdir(folder)
+    remote = f"{folder}/{path.name}"
+    mount = os.getenv("HOPSFS_DIR_PATH")
+    if mount and path == (Path(mount) / remote).resolve():
+        return  # This checkout is Resources/transitmap: the archive is in place.
+    ds.upload(str(path), folder, overwrite=True)
+    size = ds.get(remote)["attributes"]["size"]
+    if size != path.stat().st_size:
+        raise IOError(f"Incomplete Hopsworks upload: {remote}")
 
 
 def check_photos():
@@ -96,6 +117,7 @@ def main():
     project.get_dataset_api().upload(
         str(ROOT / "cluster_lines.py"), "Resources", overwrite=True
     )
+    upload_city(project.get_dataset_api())
     install(project)
     register(project)
     envs = project.get_environment_api()

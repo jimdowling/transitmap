@@ -36,4 +36,8 @@ landmateriet.txt
 !/landmateriet/README.md
 !/landmateriet/stockholm.json
 *.tif
+
+# The 3D city: made by city3d/bake.sh, kept in Resources.
+/city3d/stockholm.zip
+/city3d/.work/
 *.part

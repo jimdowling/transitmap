@@ -1005,6 +1005,7 @@ async function refresh(){
         countdown(next,failed);
     }
     draw();
+    map.fire('positions');
 }
 function updateClearButton(){
     $('clearQuery').hidden=!$('query').value && !$('message').textContent && !$('results').childElementCount;
@@ -1173,6 +1174,7 @@ async function showTrip(v){
         }
         return;
     }
+    map.fire('vehicle',{vehicle:v});
     const id=beginSearch();
     message(vehicle(v)+' → '+v.destination+delayLabel(v)+' · '+(v.seen?'GPS '+ago(v.seen):t('Beräknad position','Estimated')));
     try{

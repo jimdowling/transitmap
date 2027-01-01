@@ -33,6 +33,17 @@ Open **Apps → transitmap** in the Hopsworks project. The interface and microph
 - The planner checks live arrival and departure predictions at search time and excludes cancelled trips and skipped stops. It uses the boarding delay for missing arrival predictions and falls back to the timetable without a prediction. Choose **Uppdatera resan** to check again before leaving. Times between legs include walking between platforms.
 - Changes require stops with the same name within 500 metres. The minimum transfer time is two minutes or a minute plus the straight-line walk at 1.2 metres per second, whichever is longer. This estimate does not include specific stairs or lift routes. With a named origin, a connection must save at least two minutes over a direct journey. With only a GPS origin, reachable direct departures take priority. Two changes are considered when no one-change option qualifies.
 
+## 3D map
+
+Tap a vehicle on the live map for its line, destination, delay and the age of its GPS report, then choose **Följ i 3D** to follow it through a 3D model of Stockholm.
+
+- **Sluta följa** stops following and keeps the 3D map open. Tap another vehicle to follow that one, or **Hela staden** to see the whole model. **2D-karta** in the header returns to the 2D map at the same place.
+- Vehicles glide between GPS reports along their line, so they run some way behind the last report. Trams report about every 40 seconds and lag the most. Boats move freely.
+- The button is disabled for vehicles outside the model. Commuter trains have no live GPS and cannot be followed.
+- The browser needs WebGL 2. The 3D code and tiles load only when the 3D map is opened.
+
+The code in [`city3d/`](city3d/) is adapted from [living-dc](https://github.com/asbadatala/living-dc) under its [MIT license](city3d/LICENSE). See [Build the 3D city](#build-the-3d-city) for the model.
+
 ## Historik
 
 Select **Historik** in the header; the button then says **Live** and leads back to the live map. The date is the Stockholm service day. Trips after midnight can belong to the previous day.
@@ -55,6 +66,7 @@ python -m pip install maturin pytest 'fastapi>=0.115' gtfs-realtime-bindings req
 bash build.sh
 cargo test --locked
 node --check app/static/map.js
+node --check app/static/map3d.js
 node --test tests/*.test.js
 PYTHONPATH=app python -m pytest -q
 ```
@@ -94,6 +106,20 @@ python "$HOPSFS_DIR_PATH/Resources/transitmap/cache_stockholm.py"
 The script reuses completed tiles and the installed originals. Tiles crossing the grid boundary can request additional imagery from Lantmäteriet. The cache survives app redeployments.
 
 Both live and historical maps read 2,064 prepared JPEG tiles at map zooms 13–16. At closer zooms the server reads the relevant portions of the local GeoTIFFs, converts SWEREF 99 TM to Web Mercator and caches recent tiles in memory. Outside the cached area it queries Lantmäteriet on demand. Public previews are available if full images cannot be loaded. Imagery does not use Trafiklab requests.
+
+### Build the 3D city
+
+The 3D map reads its tiles from one archive, `city3d/stockholm.zip` (about 80 MB, excluded from Git). Make it with a [GTFS Sweden 3](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/) static file, which gives the shapes of the lines:
+
+```sh
+bash city3d/bake.sh <GTFS Sweden 3 static zip>
+```
+
+The script needs `uv`, `curl`, 4 GB of memory and 3 GB of disk. It keeps its downloads and results in `city3d/.work`, so a rerun continues from there.
+
+`deploy.py` uploads the archive to `Resources/transitmap/city3d/stockholm.zip`, where the app reads it. Set `CITY3D_FILE` to read another file. A new archive replaces the old one without a restart. Without an archive the rest of the app works and the 3D map reports that it could not be loaded.
+
+Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/), both under ODbL. Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS. Line shapes: Trafiklab and Samtrafiken. Keep these credits on the 3D map.
 
 ## Storage and request budget
 
