@@ -16,5 +16,6 @@ jobs:
       - run: cargo test --locked
       - run: bash build.sh
       - run: node --check app/static/map.js
+      - run: node --check app/static/map3d.js
       - run: node --test tests/*.test.js
       - run: PYTHONPATH=app python -m pytest -q
