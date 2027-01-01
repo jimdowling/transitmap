@@ -72,7 +72,12 @@
         note.textContent=text;
         note.hidden=!text;
     }
-    const vehicles=()=>snapshot.vehicles.map(v=>({id:v.id,mode:v.mode,line:String(v.line),lat:v.lat,lon:v.lon,
+    // The followed vehicle stays on the map, whatever the header shows.
+    const wanted=()=>{
+        const service=serviceFilter(lineNumber.value);
+        return service?snapshot.vehicles.filter(v=>v.id===riding || v.id===picked || service(v)):snapshot.vehicles;
+    };
+    const vehicles=()=>wanted().map(v=>({id:v.id,mode:v.mode,line:String(v.line),lat:v.lat,lon:v.lon,
         seen:v.seen||snapshot.timestamp,destination:v.destination,color:paint(v)}));
 
     async function loadStops(v){
@@ -185,7 +190,7 @@
         }
         city.paused=!active;
         if(!active)return;
-        city.update(vehicles());
+        city.update(vehicles(),true);
         const current=find(v.id);
         if(current)startRide(current);
         else events.onEnd('gone');
@@ -212,6 +217,18 @@
         if(e.key==='Escape' && active && riding)stopRide();
     });
 
+    let none=false;
+    function sayNone(){
+        const empty=!wanted().some(inside);
+        if(empty)say(t('Inga fordon i 3D-kartan passar filtret.','No vehicles in the 3D map match the filter.'));
+        else if(none)say('');
+        none=empty;
+    }
+    map.on('filter',()=>{
+        if(!active || !city || !snapshot)return;
+        city.update(vehicles(),true);
+        sayNone();
+    });
     map.on('positions',()=>{
         if(!snapshot)return;
         if(shown){
@@ -223,6 +240,7 @@
         }
         if(!active || !city)return;
         city.update(vehicles());
+        if(none)sayNone();
         const v=find(picked ?? riding);
         if(v)loadStops(v);
         show();

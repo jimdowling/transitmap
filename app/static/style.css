@@ -150,14 +150,15 @@ nav i{width:9px;height:9px;border-radius:50%}
 .marker{display:grid;place-items:center;border:2px solid white;color:white;border-radius:18px;box-shadow:0 2px 6px #18323e50;font:bold 12px/1 system-ui}
 .delayed{border-width:3px;box-shadow:inset 0 0 0 1px white,0 0 0 1px white,0 2px 6px #18323e60}
 #mapTools{top:144px;right:20px;display:flex;gap:8px;align-items:flex-start}
-#lineFilter{position:relative;width:140px;display:flex;align-items:center}
+#lineFilter{flex:0 1 270px;min-width:130px;display:flex;align-items:center;color:var(--ink)}
 #lineFilter label{display:flex;align-items:center;gap:6px;padding-left:12px;min-width:0;flex:1}
 #lineFilter svg{width:18px;flex:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
-#lineNumber{width:100%;height:40px;font-weight:600}
-#lineFilter:focus-within{outline:2px solid #007c61}
-#lineFilter button[hidden]{display:none}
+#lineNumber{width:100%;height:40px;font-weight:600;outline:0;text-overflow:ellipsis}
+#lineNumber::placeholder{color:#58706f;font-weight:500}
+#lineFilter:focus-within{outline:3px solid var(--mint)}
+:is(#clearLine,#showLine)[hidden]{display:none}
 #clearLine{padding:0;width:36px;height:36px;flex:none;border-radius:50%;font-size:21px}
-#showLine{position:absolute;top:calc(100% + 6px);width:100%;padding:10px 0;background:var(--ink);color:white}
+#showLine{order:-1;padding:10px 14px;background:var(--ink);color:white}
 #showLine:disabled{background:white;color:#58706f;cursor:default}
 #delayKey{display:flex;align-items:center;gap:2px;padding:4px 6px;font:600 12px/1 system-ui}
 #delayHeading{padding:0 6px}
@@ -205,8 +206,9 @@ nav i{width:9px;height:9px;border-radius:50%}
  nav button{padding:0 8px;min-height:44px;min-width:44px;flex:none;gap:4px}
  nav i{flex:none}
  #mapTools{top:calc(var(--top) + 68px);left:var(--edge);right:auto}
- #lineFilter{width:clamp(112px,33vw,140px)}
- #lineNumber{height:44px}
+ #lineFilter{flex:1 1 0;min-width:0;max-width:300px}
+ #showLine{order:0;min-height:44px}
+ #lineNumber{height:40px}
  #delayKey{display:grid;grid-template-columns:repeat(5,1fr);width:clamp(176px,calc(67vw - 32px),224px);text-align:center;padding:6px 4px 3px;font-size:11px}
  #delayHeading{grid-column:1/-1}
  #delayKey button{width:100%;height:36px;padding:0 2px}
@@ -242,10 +244,10 @@ nav i{width:9px;height:9px;border-radius:50%}
 @media(max-height:520px){
  #panel{max-height:calc(100dvh - var(--top) - 36px - env(safe-area-inset-bottom));width:min(355px,calc(100% - var(--edge) - 12px))}
  #mapTools{left:auto;right:max(12px,env(safe-area-inset-right))}
+ #showLine{order:-1}
  nav{left:auto;right:max(12px,env(safe-area-inset-right));max-width:calc(100% - var(--edge) - 380px - env(safe-area-inset-right))}
 }
 @media(max-height:520px) and (min-width:681px) and (max-width:770px){
- #lineFilter{width:112px}
  #delayKey{width:176px}
 }
 @media(max-height:520px) and (max-width:680px){
@@ -278,7 +280,7 @@ nav i{width:9px;height:9px;border-radius:50%}
 
 #history{border:1px solid #ffffff50;border-radius:20px;padding:7px 15px}
 #history:hover,.replaying #history{color:var(--ink);background:var(--mint)}
-#archive,.replaying :is(.cap,#departures,#modes,#mapTools,#source,#mapState){display:none}
+#archive,.replaying :is(.cap,#departures,#modes,#mapTools,#source,#mapState,#lineFilter){display:none}
 .replaying #clock{margin-left:auto}
 .replaying #archive,#historyBody{display:flex;flex-direction:column;min-height:0}
 .replaying #panel{width:min(410px,calc(100vw - 40px));display:flex;flex-direction:column}
@@ -532,4 +534,13 @@ body:not(.three) #stage{visibility:hidden;pointer-events:none}
 }
 @media(max-width:460px){
  #flat{font-size:12px;padding:7px 9px;margin-left:auto}
+}
+@media(max-width:620px){
+ /* The logo stands for the name, and the clock gives way while a line is typed. */
+ body:not(.replaying) .brand{font-size:0;gap:0}
+ body:not(.replaying) .brand svg{display:block}
+ #lineFilter svg{display:none}
+ #lineFilter label{padding-left:10px}
+ #clearLine{width:30px}
+ header:has(#lineNumber:focus) #mapState{display:none}
 }

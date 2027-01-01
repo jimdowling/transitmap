@@ -75,8 +75,8 @@ export class City3D {
     en.night = s.night; en.soft = 1 - smooth(-1, 9, s.alt); U.uHour.value = hour(ms);
     en.exposure = 1.16 + 0.55 * (1 - smooth(2, 30, s.alt)) + 0.2 * smooth(0, -10, s.alt) + 0.3 * smooth(-6, 1, s.alt) * (1 - smooth(6, 18, s.alt));
   }
-  /** One reading of the live feed. A vehicle absent from three readings in a row is taken out. */
-  update(vehicles: Vehicle[]) {
+  /** One reading of the live feed. A vehicle absent from three readings in a row is taken out, or at once when the page changed what it shows. */
+  update(vehicles: Vehicle[], atOnce = false) {
     const here = new Set<string>();
     for (const v of vehicles) {
       if (!covers(v.lat, v.lon) && v.id !== this.followed) continue;
@@ -84,7 +84,7 @@ export class City3D {
       const e: Entity = { id: v.id, kind: KIND[v.mode] ?? 'bus', source: 'sl', label: v.line, lat: v.lat, lon: v.lon, t: v.seen * 1000, basis: 'observed', props: { route: `${v.mode}-${v.line}`, dir: v.direction ?? undefined, color: v.color, cars: CARS[v.mode] ?? 1 } };
       this.fleet.set(e);
     }
-    for (const id of [...this.fleet.tracks.keys()]) if (!here.has(id)) { const n = (this.missed.get(id) ?? 0) + 1; if (n >= 3) { this.missed.delete(id); this.fleet.drop(id); } else this.missed.set(id, n); }
+    for (const id of [...this.fleet.tracks.keys()]) if (!here.has(id)) { const n = (this.missed.get(id) ?? 0) + 1; if (atOnce || n >= 3) { this.missed.delete(id); this.fleet.drop(id); } else this.missed.set(id, n); }
   }
   follow(id: string): boolean {
     const t = this.fleet.tracks.get(id), rig = this.en.rig; if (!t || !onCity(t.x, t.z)) return false;

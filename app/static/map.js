@@ -833,17 +833,40 @@ for(const band of delayBands){
 }
 const lineNumber=$('lineNumber');
 const showLine=$('showLine');
-lineNumber.oninput=()=>draw();
+const modeWords={buss:'bus',bus:'bus',tunnelbana:'metro',tbana:'metro',metro:'metro',tag:'train',train:'train',
+    sparvagn:'tram',tram:'tram',bat:'ferry',ferry:'ferry',linje:'',line:''};
+const plainWords=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// "4", "Slussen", "buss 4" or "4 mot Radiohuset": the vehicles to keep, or null for all of them.
+function serviceFilter(text){
+    const words=plainWords(text);
+    const kind=Object.hasOwn(modeWords,words[0])?modeWords[words.shift()]:'';
+    const line=/^\d+\p{L}*$/u.test(words[0])?words.shift():'';
+    const towards=words.filter((word,i)=>!(['mot','till','to','towards'].includes(word) && (line || kind) && !i));
+    if(!kind && !line && !towards.length)return null;
+    return v=>{
+        if(kind && v.mode!==kind || line && String(v.line).trim().toLowerCase()!==line)return false;
+        const sign=towards.length?plainWords(v.destination||''):[];
+        return towards.every(word=>sign.some(part=>part.startsWith(word)));
+    };
+}
+function filterChanged(){
+    draw();
+    map.fire('filter');
+}
+lineNumber.oninput=filterChanged;
 $('clearLine').onclick=()=>{
     lineNumber.value='';
-    draw();
+    filterChanged();
 };
 lineNumber.onkeydown=e=>{
     if(e.isComposing)return;
-    if(e.key==='Escape')$('clearLine').click();
+    if(e.key==='Escape' && lineNumber.value){
+        e.stopPropagation();
+        $('clearLine').click();
+    }
     if(e.key==='Enter'){
         lineNumber.blur();
-        if(!showLine.hidden)showLine.click();
+        if(!showLine.hidden && !document.body.classList.contains('three'))showLine.click();
     }
 };
 function fitVehicles(vehicles){
@@ -859,15 +882,15 @@ function fitVehicles(vehicles){
 }
 function draw(){
     const keep=new Set();
-    const line=lineNumber.value.trim().toUpperCase();
-    const filtered=!!line || !!selectedDelay;
+    const service=serviceFilter(lineNumber.value);
+    const filtered=!!service || !!selectedDelay;
     const ready=!replaying && snapshot && age(snapshot.timestamp)<60;
     $('clearLine').hidden=!lineNumber.value;
     showLine.hidden=!filtered || !ready;
     if(ready) {
         const occupied=new Set();
         const matches=v=>(mode==='all' || mode===v.mode)
-            && (!line || String(v.line).trim().toUpperCase()===line)
+            && (!service || service(v))
             && (!selectedDelay || delayBand(v.delay_seconds)===selectedDelay);
         const stopped=snapshot.live || age(observedAt)>45?[]:observed.filter(matches);
         const vehicles=[...stopped,...snapshot.vehicles.filter(matches)];

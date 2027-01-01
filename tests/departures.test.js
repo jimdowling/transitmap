@@ -387,6 +387,30 @@ test('each delay filter selects only its band and recovers when data arrives',t=
     assert.deepEqual(displayed(),['3']);
 });
 
+test('the header filter takes a line, a destination or both',t=>{
+    const {w,$}=page(t,'sv',()=>[],()=>{},`
+        map.getBounds=()=>({contains:()=>true});
+        snapshot={timestamp:Date.now()/1000,live:true,vehicles:[
+            ['bus','4','Radiohuset'],['bus','4','Gullmarsplan'],['bus','43','Södra station'],['metro','13','Norsborg via Slussen'],
+            ['bus','28','Port 73 via Brandbergen'],['tram','28S','Slussen'],['other','?','']
+        ].map(([mode,line,destination],i)=>({id:i,trip:String(i),mode,line,destination,lat:59.3429,lon:18.0491+i/100}))};
+    `);
+    const displayed=text=>{
+        $('lineNumber').value=text;
+        $('lineNumber').oninput();
+        return Array.from(w.document.querySelectorAll('.vehicle .marker'),el=>el.textContent).sort().join(' ');
+    };
+    for(const [text,lines] of [
+        ['4','4 4'],['buss 4','4 4'],['Tunnelbana 4',''],['4 mot radio','4'],['linje 43','43'],['28s','28S'],['73',''],['port 73','28'],
+        ['slussen','13 28S'],['tunnelbana','13'],['metro till slussen','13'],['sodra','43'],['Södra station','43'],['station söd','43'],['xyz','']
+    ])assert.equal(displayed(text),lines,text);
+    assert.ok($('showLine').disabled);
+    $('clearLine').click();
+    assert.equal($('lineNumber').value,'');
+    assert.equal(w.document.querySelectorAll('.vehicle .marker').length,7);
+    assert.ok($('clearLine').hidden && $('showLine').hidden);
+});
+
 test('location selects the nearest rail stop for suggestions and destination searches',async t=>{
     const calls=[];
     const {w,$}=page(t,'sv',(url,body)=>{

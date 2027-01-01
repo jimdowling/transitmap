@@ -105,6 +105,28 @@ test('another vehicle can be picked in 3D and followed',async t=>{
     assert.equal(follow.textContent,'Sluta följa');
 });
 
+test('the header filter applies in 3D and keeps the followed vehicle',async t=>{
+    const metro={...bus,id:'m1',mode:'metro',line:'19',destination:'Hässelby strand'};
+    const p=await page(t,{vehicles:[bus,metro,{...bus,id:'b2',line:'2',destination:'Norrtull'}]});
+    const sent=()=>{const [,list,atOnce]=p.calls.filter(c=>c[0]==='update').at(-1);return [Array.from(list,v=>v.id).join(' '),atOnce];};
+    const type=text=>{p.$('lineNumber').value=text;p.$('lineNumber').oninput();};
+    await p.tap(bus);
+    p.card().querySelector('.follow').click();
+    await settle();
+    assert.deepEqual(sent(),['b1 m1 b2',true]);
+    type('hässelby');
+    assert.deepEqual(sent(),['b1 m1',true]);
+    await p.refresh();
+    assert.deepEqual(sent(),['b1 m1',undefined]);
+    p.$('ride').querySelector('.follow').click();
+    type('999');
+    assert.deepEqual(sent(),['',true]);
+    assert.match(p.$('stageNote').textContent,/Inga fordon/);
+    p.$('clearLine').click();
+    assert.ok(p.$('stageNote').hidden);
+    assert.deepEqual(sent(),['b1 m1 b2',true]);
+});
+
 test('a vehicle that stops reporting ends the ride and says so',async t=>{
     const p=await page(t);
     await p.tap(bus);

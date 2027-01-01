@@ -44,6 +44,13 @@
     <span class="city">Stockholm</span>
     <button id="history" aria-controls="archive" data-en="Replay">Historik</button>
     <button id="flat" data-en="2D map">2D-karta</button>
+    <div id="lineFilter">
+      <label>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
+        <input id="lineNumber" aria-label="Visa bara fordon med linje eller destination" data-en-label="Show only vehicles with this line or destination" placeholder="Linje / mål" data-en-placeholder="Line / destination" autocomplete="off" spellcheck="false" maxlength="60" enterkeyhint="go">
+      </label>
+      <button id="clearLine" aria-label="Visa alla linjer" data-en-label="Show all lines" hidden>×</button>
+    </div>
     <div id="mapState">
       <div id="status" data-en="Connecting…">Ansluter…</div>
       <div id="refreshTimer" role="progressbar" aria-label="Nästa positionsuppdatering" data-en-label="Next position refresh">
@@ -56,15 +63,8 @@
   </header>
   <nav id="modes" aria-label="Trafikslag" data-en-label="Vehicle type"></nav>
   <div id="mapTools">
-    <div id="lineFilter">
-      <label>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
-        <input id="lineNumber" aria-label="Filtrera kartan på linjenummer" data-en-label="Filter map by line number" placeholder="Linje" data-en-placeholder="Line" autocomplete="off" spellcheck="false" maxlength="16" enterkeyhint="go">
-      </label>
-      <button id="clearLine" aria-label="Rensa linjefilter" data-en-label="Clear line filter" hidden>×</button>
-      <button id="showLine" aria-live="polite" hidden></button>
-    </div>
     <div id="delayKey" role="group" aria-labelledby="delayHeading"><strong id="delayHeading" data-en="Delay (min)">Försening (min)</strong></div>
+    <button id="showLine" aria-live="polite" hidden></button>
   </div>
   <section id="panel">
     <button type="button" id="grip" aria-label="Dra uppåt för fler avgångar" data-en-label="Drag up for more departures" title="Dra uppåt för fler avgångar" data-en-title="Drag up for more departures"></button>
